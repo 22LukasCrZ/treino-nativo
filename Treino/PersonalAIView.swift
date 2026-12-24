@@ -5,6 +5,8 @@ import SwiftUI
 struct PersonalAIView: View {
     @EnvironmentObject var store: Store
     @EnvironmentObject var voice: VoiceManager
+    @EnvironmentObject var music: MusicManager
+    @EnvironmentObject var personalSettings: PersonalSettings
     @StateObject private var settings = AISettings()
     @StateObject private var listener = ContinuousListener()
 
@@ -17,6 +19,7 @@ struct PersonalAIView: View {
     @State private var showConfig: Bool = false
     @State private var pendingChange: PendingWorkoutChange?
     @State private var selectedExercise: ExerciseSelection?
+    @State private var showVoiceHelp: Bool = false
 
     // Montar treino
     @State private var goal: String = "Hipertrofia"
@@ -83,6 +86,9 @@ struct PersonalAIView: View {
             }
             .sheet(item: $selectedExercise) { selection in
                 ExerciseImageDetailView(selection: selection)
+            }
+            .sheet(isPresented: $showVoiceHelp) {
+                VoiceCommandsHelpView()
             }
             .onAppear {
                 listener.onFinishedSpeaking = { text in
@@ -184,9 +190,20 @@ struct PersonalAIView: View {
                     .background(continuousVoice ? Color.red : Theme.grena)
                     .cornerRadius(14)
             }
-            Text("Toca uma vez, fala e para de falar: ele responde falando sozinho e volta a ouvir. Toca de novo pra encerrar. Sem clicar durante o treino.")
+            Text("Toca uma vez, fala e para de falar: ele responde falando sozinho e volta a ouvir. Toca de novo pra encerrar. Sem clicar durante o treino. Comandos locais funcionam sem IA: \"começa o treino de peito\", \"toca minha playlist Treino\", \"pausa a música\".")
                 .appFont(.footnote)
                 .foregroundColor(.white.opacity(0.65))
+            Button {
+                showVoiceHelp = true
+            } label: {
+                Label("Ver comandos de voz", systemImage: "mic.fill")
+                    .appFont(.headline)
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .background(Theme.card)
+                    .cornerRadius(12)
+            }
 
             HStack(spacing: 10) {
                 TextField("Escreve pro personal...", text: $input)
@@ -209,11 +226,6 @@ struct PersonalAIView: View {
             listener.stop()
             voice.stop()
             status = ""
-            return
-        }
-        guard settings.hasKey else {
-            status = AIError.noKey.errorDescription ?? ""
-            showConfig = true
             return
         }
         continuousVoice = true
@@ -295,6 +307,10 @@ struct PersonalAIView: View {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !busy else { return }
         if handleConfirmationIfNeeded(text, speakReply: speakReply) { return }
+        if let command = VoiceCommandParser.parse(text, inSession: false),
+           handleLocalCommand(command, speakReply: speakReply) {
+            return
+        }
         guard settings.hasKey else {
             status = AIError.noKey.errorDescription ?? ""
             continuousVoice = false
@@ -401,6 +417,135 @@ struct PersonalAIView: View {
                         ?? "Deu erro chamando a IA. Tenta de novo."
                 }
             }
+        }
+    }
+
+
+    // Comandos locais fora da sessão: instantâneos, sem IA/cota.
+    private func handleLocalCommand(_ command: VoiceCommand,
+                                    speakReply: Bool) -> Bool {
+        func reply(_ text: String) {
+            chat.append(AIMessage(role: "assistant", content: text))
+            status = text
+            if speakReply {
+                voice.speak(text) {
+                    if continuousVoice { listener.start() }
+                }
+            }
+        }
+        chat.append(AIMessage(role: "user", content: commandEcho(command)))
+        switch command {
+        case .startWorkout(let query):
+            let q = query.folding(options: [.diacriticInsensitive, .caseInsensitive],
+                                  locale: Locale(identifier: "pt-BR")).lowercased()
+            let match = store.workouts.first {
+                $0.name.folding(options: [.diacriticInsensitive, .caseInsensitive],
+                                locale: Locale(identifier: "pt-BR"))
+                    .lowercased().contains(q)
+            } ?? store.workouts.first {
+                q.split(separator: " ").contains { word in
+                    $0.name.folding(options: [.diacriticInsensitive, .caseInsensitive],
+                                    locale: Locale(identifier: "pt-BR"))
+                        .lowercased().contains(word)
+                }
+            }
+            if let match = match {
+                reply("Bora, Lucas! Começando \(match.name.lowercased()). Personal ao vivo do teu lado.")
+                continuousVoice = false
+                listener.stop()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                    startingProposal = match
+                }
+            } else {
+                let names = store.workouts.map { $0.name }.joined(separator: ", ")
+                reply("Não achei esse treino, Lucas. Você tem: \(names). Fala o nome de um deles.")
+            }
+            return true
+        case .playPlaylist(let query):
+            music.refreshAuthorization()
+            let wanted = (query ?? "treino")
+                .folding(options: [.diacriticInsensitive, .caseInsensitive],
+                         locale: Locale(identifier: "pt-BR")).lowercased()
+            let match = music.playlists.first {
+                $0.name.folding(options: [.diacriticInsensitive, .caseInsensitive],
+                                locale: Locale(identifier: "pt-BR"))
+                    .lowercased().contains(wanted)
+            } ?? music.playlists.first { $0.name == "Treino" }
+            if let match = match {
+                music.play(playlist: match)
+                reply("Tocando a playlist \(match.name), monstro!")
+            } else {
+                reply("Não achei essa playlist na biblioteca, Lucas. Confere a aba Música.")
+            }
+            return true
+        case .musicPause, .musicResume, .musicNext, .musicPrevious:
+            let active = ActiveMusicSource.shared.active
+            if active.hasSuffix("-embed") {
+                reply("Esse player embutido não aceita comando de fora, Lucas. Pausa no próprio player ou no app oficial.")
+            } else if active == "arquivos" {
+                switch command {
+                case .musicPause: LocalMusicPlayer.shared.pause()
+                case .musicResume: LocalMusicPlayer.shared.resume()
+                case .musicNext: LocalMusicPlayer.shared.next()
+                default: LocalMusicPlayer.shared.previous()
+                }
+                reply("Feito, monstro!")
+            } else {
+                switch command {
+                case .musicPause: music.pause()
+                case .musicResume: music.resume()
+                case .musicNext: music.next()
+                default: music.previous()
+                }
+                reply("Feito, monstro!")
+            }
+            return true
+        case .volumeUp:
+            music.adjustVolume(by: 0.15); reply("Volume pra cima, Lucas!"); return true
+        case .volumeDown:
+            music.adjustVolume(by: -0.15); reply("Volume pra baixo, monstro."); return true
+        case .moreEncouragement, .lessEncouragement:
+            let order: [PersonalIntensity] = [.desligado, .leve, .raiz, .insano]
+            let current = order.firstIndex(of: personalSettings.intensity) ?? 2
+            let delta = command == .moreEncouragement ? 1 : -1
+            let next = min(max(current + delta, 0), order.count - 1)
+            personalSettings.intensityId = order[next].id
+            reply("Incentivo no modo \(order[next].name), Lucas.")
+            return true
+        case .mutePersonal:
+            personalSettings.intensityId = PersonalIntensity.desligado.id
+            reply("Incentivo desligado, Lucas. Comandos continuam valendo.")
+            return true
+        case .unmutePersonal:
+            personalSettings.intensityId = PersonalIntensity.raiz.id
+            reply("Personal de volta no modo Raiz, monstro!")
+            return true
+        case .help:
+            showVoiceHelp = true
+            reply("Abrindo a lista de comandos, Lucas.")
+            return true
+        default:
+            chat.removeLast()
+            return false
+        }
+    }
+
+    private func commandEcho(_ command: VoiceCommand) -> String {
+        switch command {
+        case .startWorkout(let q): return "começa o treino de \(q)"
+        case .playPlaylist(let q): return "toca minha playlist \(q ?? "Treino")"
+        case .musicPause: return "pausa a música"
+        case .musicResume: return "continua a música"
+        case .musicNext: return "próxima música"
+        case .musicPrevious: return "música anterior"
+        case .volumeUp: return "aumenta o volume"
+        case .volumeDown: return "diminui o volume"
+        case .moreEncouragement: return "mais incentivo"
+        case .lessEncouragement: return "menos incentivo"
+        case .mutePersonal: return "silencia"
+        case .unmutePersonal: return "volta a falar"
+        case .help: return "comandos de voz"
+        default: return "comando de voz"
         }
     }
 

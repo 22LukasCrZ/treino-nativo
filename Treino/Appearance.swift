@@ -320,6 +320,8 @@ struct AppearanceView: View {
                             }
                         }
 
+                        VoiceCommandsHelpLink()
+
                         VStack(alignment: .leading, spacing: 6) {
                             Text("Prévia").appFont(.headline).foregroundColor(.white)
                             Text("Supino reto 4x8-12 · descanso 90s")
@@ -336,6 +338,27 @@ struct AppearanceView: View {
                 }
             }
             .navigationTitle("Aparência")
+        }
+    }
+}
+
+
+struct VoiceCommandsHelpLink: View {
+    @State private var showHelp: Bool = false
+    var body: some View {
+        Button {
+            showHelp = true
+        } label: {
+            Label("Comandos de voz — ver exemplos", systemImage: "mic.fill")
+                .appFont(.headline)
+                .foregroundColor(.white)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+                .background(Theme.card)
+                .cornerRadius(14)
+        }
+        .sheet(isPresented: $showHelp) {
+            VoiceCommandsHelpView()
         }
     }
 }

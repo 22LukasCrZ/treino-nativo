@@ -73,6 +73,11 @@ struct SessionView: View {
     @State private var conversationStatus: String = ""
     @State private var lastReply: String = ""
     @State private var showAIConfig: Bool = false
+    @State private var quickCommandActive: Bool = false
+    @State private var commandToast: String = ""
+    @State private var commandToastAt: Date = Date()
+    @State private var showVoiceHelp: Bool = false
+    @State private var awaitingFinishConfirmation: Bool = false
 
     private let tick = Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()
 
@@ -162,6 +167,23 @@ struct SessionView: View {
         }
         .sheet(isPresented: $showAIConfig) {
             AIConfigView(settings: aiSettings)
+        }
+        .sheet(isPresented: $showVoiceHelp) {
+            VoiceCommandsHelpView()
+        }
+        .overlay(alignment: .top) {
+            if !commandToast.isEmpty {
+                Label(commandToast, systemImage: "mic.fill")
+                    .appFont(.headline)
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                    .background(Theme.green.opacity(0.92))
+                    .cornerRadius(14)
+                    .padding(.top, 10)
+                    .shadow(radius: 8)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
         }
     }
 
@@ -388,6 +410,33 @@ struct SessionView: View {
                 .cornerRadius(16)
             }
 
+            HStack(spacing: 10) {
+                Button {
+                    toggleQuickCommand()
+                } label: {
+                    Label(quickCommandActive ? "Ouvindo comando..." : "Comando rápido",
+                          systemImage: "bolt.fill")
+                        .appFont(.headline)
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(quickCommandActive ? Color.red.opacity(0.85) : Theme.accent)
+                        .cornerRadius(12)
+                }
+                Button {
+                    showVoiceHelp = true
+                } label: {
+                    Label("Comandos", systemImage: "list.bullet")
+                        .appFont(.headline)
+                        .foregroundColor(.white)
+                        .padding(.vertical, 12)
+                        .padding(.horizontal, 14)
+                        .background(Theme.background.opacity(0.6))
+                        .cornerRadius(12)
+                }
+            }
+            Text("Comando rápido: toca, fala \"pula o descanso\" ou \"coloca 40 quilos\" e ele executa na hora, sem IA.")
+                .appFont(.footnote).foregroundColor(.white.opacity(0.6))
             if listener.isListening {
                 Text(listener.transcript.isEmpty ? "Ouvindo... fala aí, monstro." : listener.transcript)
                     .foregroundColor(Theme.green)
@@ -535,9 +584,15 @@ struct SessionView: View {
         setGraceSeconds = 60
         listener.silenceInterval = aiSettings.silenceSeconds
         listener.onFinishedSpeaking = { text in
-            handleConversationSpeech(text)
+            if quickCommandActive {
+                quickCommandActive = false
+                handleQuickCommand(text)
+            } else {
+                handleConversationSpeech(text)
+            }
         }
         listener.onError = { message in
+            quickCommandActive = false
             if conversationActive {
                 conversationActive = false
                 conversationStatus = message
@@ -569,7 +624,7 @@ struct SessionView: View {
 
     private func cleanup() {
         // Folha aberta por cima (imagem/config) não encerra a sessão.
-        if selectedExercise != nil || showAIConfig { return }
+        if selectedExercise != nil || showAIConfig || showVoiceHelp { return }
         UIApplication.shared.isIdleTimerDisabled = false
         aiRestTask?.cancel()
         aiRestTask = nil
@@ -755,6 +810,10 @@ struct SessionView: View {
 
     private func onTick() {
         restNow = Date()
+        if !commandToast.isEmpty,
+           restNow.timeIntervalSince(commandToastAt) > 3.5 {
+            withAnimation { commandToast = "" }
+        }
         if !finished {
             elapsed = Int(restNow.timeIntervalSince(startedAt))
         }
@@ -1001,56 +1060,28 @@ struct SessionView: View {
             return
         }
 
-        // Comandos locais instantâneos (funcionam sem chave).
-        if words <= 5,
-           n.contains("feito") || n.contains("proxima") || n.contains("acabei")
-            || n.contains("serie feita") {
-            chatHistory.append(AIMessage(role: "user", content: text))
-            if resting {
-                endRest(announce: false)
-                if let ex = currentExercise {
-                    speakReplyAndListen("Bora, Lucas! \(ex.name), série \(setIndex + 1) de \(ex.sets). Sem migué!")
-                } else {
-                    speakReplyAndListen("Bora, monstro!")
-                }
-            } else {
-                let before = doneSets
-                completeSet()
-                if finished {
-                    conversationActive = false
-                    lastReply = "Treino fechado, monstro!"
-                } else if doneSets > before, let ex = currentExercise {
-                    speakReplyAndListen("Série no bolso, monstro! Descansa \(ex.restSeconds) segundos. Fala comigo se precisar.")
-                } else {
-                    speakReplyAndListen("Não consegui marcar, Lucas. Confere a tela aí.")
-                }
+        // Confirmação de encerrar treino por voz.
+        if awaitingFinishConfirmation {
+            awaitingFinishConfirmation = false
+            let yes = ["sim", "encerra", "pode encerrar", "confirma", "isso"]
+            let no = ["nao", "cancela", "continua", "deixa"]
+            if no.contains(where: { n.contains($0) }) {
+                speakReplyAndListen("Beleza, treino continua, monstro. Bora pra série!")
+                return
             }
-            return
+            if yes.contains(where: { n == $0 || n.contains($0) }) {
+                chatHistory.append(AIMessage(role: "user", content: text))
+                conversationActive = false
+                listener.stop()
+                finish(save: true)
+                return
+            }
         }
-        if n.contains("pausa") && n.contains("musica") || n.contains("para a musica") {
-            music.pause()
-            speakReplyAndListen("Música pausada, monstro. Foco total agora.")
-            return
-        }
-        if n.contains("continua") && n.contains("musica") || n.contains("volta a musica")
-            || n.contains("toca a musica") {
-            music.resume()
-            speakReplyAndListen("Música de volta, guerreiro. Bora treinar!")
-            return
-        }
-        if n.contains("silencia") || n.contains("fica quieto") || n.contains("para de falar") {
-            muted = true
-            speakReplyAndListen("Beleza, Lucas: incentivo silenciado. A conversa comigo continua se você chamar.")
-            return
-        }
-        if n.contains("volta a falar") || n.contains("pode falar") {
-            muted = false
-            speakReplyAndListen("Voltei, monstro! Personal ao vivo na área de novo.")
-            return
-        }
-        if n.contains("quanto falta") || n.contains("quantas series faltam")
-            || n.contains("qual a proxima") || n.contains("o que falta") {
-            speakReplyAndListen(sessionStatusReply())
+
+        // Controle por voz local: instantâneo, sem IA nem cota.
+        if let command = VoiceCommandParser.parse(text, inSession: true) {
+            chatHistory.append(AIMessage(role: "user", content: text))
+            executeVoiceCommand(command, replyMode: .conversation)
             return
         }
 
@@ -1258,4 +1289,379 @@ struct SessionView: View {
             }
         }
     }
+    // MARK: - Controle por voz (comandos locais)
+
+    private enum CommandReplyMode { case conversation, quick }
+
+    private func toggleQuickCommand() {
+        if quickCommandActive {
+            quickCommandActive = false
+            listener.stop()
+            return
+        }
+        guard !finished, !conversationActive else { return }
+        voice.stopEncouragement()
+        quickCommandActive = true
+        listener.silenceInterval = min(aiSettings.silenceSeconds, 0.9)
+        listener.start()
+    }
+
+    private func handleQuickCommand(_ raw: String) {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !finished else { return }
+        if awaitingFinishConfirmation {
+            awaitingFinishConfirmation = false
+            let n = normalized(text)
+            if n.contains("nao") || n.contains("cancela") {
+                confirmCommand("Treino continua, monstro!", mode: .quick)
+                return
+            }
+            if n.contains("sim") || n.contains("encerra") || n.contains("confirma") {
+                finish(save: true)
+                return
+            }
+        }
+        if let command = VoiceCommandParser.parse(text, inSession: true) {
+            executeVoiceCommand(command, replyMode: .quick)
+        } else {
+            showToast("Não reconheci: \"\(text)\"")
+            voice.speak("Não peguei esse comando, Lucas. Toca em Comandos pra ver os exemplos, ou conversa comigo no botão do personal.",
+                        priority: .high)
+        }
+    }
+
+    private func showToast(_ text: String) {
+        withAnimation { commandToast = text }
+        commandToastAt = Date()
+    }
+
+    private func confirmCommand(_ reply: String, mode: CommandReplyMode) {
+        showToast(reply)
+        lastReply = reply
+        if mode == .conversation && conversationActive {
+            speakReplyAndListen(reply)
+        } else {
+            voice.speak(reply, priority: .high)
+        }
+    }
+
+    // Salva ajuste (carga/reps/séries/descanso) no treino guardado,
+    // além de valer na sessão atual.
+    private func persistExerciseChange(_ mutate: (inout ExerciseTemplate) -> Void) {
+        guard var updated = store.workouts.first(where: { $0.id == workout.id }),
+              updated.exercises.indices.contains(exerciseIndex) else { return }
+        mutate(&updated.exercises[exerciseIndex])
+        store.updateWorkout(updated)
+        if var active = activeWorkout,
+           active.exercises.indices.contains(exerciseIndex) {
+            mutate(&active.exercises[exerciseIndex])
+            activeWorkout = active
+        }
+    }
+
+    private func executeVoiceCommand(_ command: VoiceCommand,
+                                     replyMode: CommandReplyMode) {
+        guard let ex = currentExercise else {
+            confirmCommand("Treino já fechado, monstro.", mode: replyMode)
+            return
+        }
+        switch command {
+        case .skipRest:
+            if resting {
+                endRest(announce: false)
+                if let cur = currentExercise {
+                    confirmCommand("Descanso pulado. \(cur.name), série \(setIndex + 1) de \(cur.sets). Bora!",
+                                   mode: replyMode)
+                }
+            } else {
+                confirmCommand("Não tá descansando agora, monstro. Série na tela é pra atacar.",
+                               mode: replyMode)
+            }
+        case .addRestTime(let seconds):
+            if resting {
+                addRestTime(seconds)
+                let sign = seconds >= 0 ? "mais" : "menos"
+                confirmCommand("Descanso com \(sign) \(Int(abs(seconds))) segundos: faltam \(Int(restRemaining.rounded())).",
+                               mode: replyMode)
+            } else {
+                confirmCommand("Sem descanso rolando agora, Lucas.", mode: replyMode)
+            }
+        case .pauseRest:
+            if resting && !restPaused {
+                toggleRestPause()
+                confirmCommand("Descanso pausado em \(Int(restRemaining.rounded())) segundos.",
+                               mode: replyMode)
+            } else {
+                confirmCommand("Descanso não tá rolando pra pausar, monstro.", mode: replyMode)
+            }
+        case .resumeRest:
+            if resting && restPaused {
+                toggleRestPause()
+                confirmCommand("Descanso retomado: \(Int(restRemaining.rounded())) segundos.",
+                               mode: replyMode)
+            } else {
+                confirmCommand("Descanso já tá correndo, guerreiro.", mode: replyMode)
+            }
+        case .completeSet(let reps):
+            if resting {
+                endRest(announce: false)
+                if let cur = currentExercise {
+                    confirmCommand("Bora, Lucas! \(cur.name), série \(setIndex + 1) de \(cur.sets).",
+                                   mode: replyMode)
+                }
+            } else {
+                if let reps = reps { repsInput = reps }
+                let before = doneSets
+                completeSet()
+                if finished {
+                    conversationActive = false
+                    showToast("Treino fechado, monstro!")
+                } else if doneSets > before {
+                    confirmCommand("Série no bolso: \(repsInput) reps. Descansa \(ex.restSeconds) segundos.",
+                                   mode: replyMode)
+                } else {
+                    confirmCommand("Não consegui marcar, Lucas. Confere a tela.", mode: replyMode)
+                }
+            }
+        case .undoSet:
+            undoLastSet(mode: replyMode)
+        case .skipExercise:
+            skipCurrentExercise(mode: replyMode)
+        case .finishWorkout:
+            awaitingFinishConfirmation = true
+            confirmCommand("Encerrar o treino agora, Lucas? Fala sim pra fechar e salvar, ou não pra continuar.",
+                           mode: replyMode)
+            if replyMode == .quick {
+                // No comando rápido, ouve a confirmação em seguida.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.6) {
+                    if awaitingFinishConfirmation && !conversationActive && !finished {
+                        quickCommandActive = true
+                        listener.silenceInterval = min(aiSettings.silenceSeconds, 0.9)
+                        listener.start()
+                    }
+                }
+            }
+        case .status:
+            confirmCommand(sessionStatusReply(), mode: replyMode)
+        case .nextSetInfo:
+            confirmCommand(nextUpText.isEmpty ? sessionStatusReply() : nextUpText,
+                           mode: replyMode)
+        case .increaseWeight(let amount):
+            let step = amount ?? (weightInput >= 60 ? 5.0 : 2.5)
+            setWeightValue(weightInput + step, mode: replyMode)
+        case .decreaseWeight(let amount):
+            let step = amount ?? (weightInput >= 60 ? 5.0 : 2.5)
+            setWeightValue(max(0, weightInput - step), mode: replyMode)
+        case .setWeight(let value):
+            setWeightValue(value, mode: replyMode)
+        case .increaseReps(let amount):
+            setRepsValue(repsInput + amount, mode: replyMode)
+        case .decreaseReps(let amount):
+            setRepsValue(max(0, repsInput - amount), mode: replyMode)
+        case .setReps(let value):
+            setRepsValue(value, mode: replyMode)
+        case .addSet:
+            changeSetCount(delta: 1, mode: replyMode)
+        case .removeSet:
+            changeSetCount(delta: -1, mode: replyMode)
+        case .setRestSeconds(let seconds):
+            let clamped = min(max(seconds, 10), 600)
+            persistExerciseChange { $0.restSeconds = clamped }
+            confirmCommand("Descanso do \(ex.name.lowercased()) agora é \(clamped) segundos, salvo no treino.",
+                           mode: replyMode)
+        case .musicPause, .musicResume, .musicNext, .musicPrevious:
+            confirmCommand(routeMusicCommand(command), mode: replyMode)
+        case .volumeUp:
+            music.adjustVolume(by: 0.15)
+            confirmCommand("Volume pra cima, Lucas!", mode: replyMode)
+        case .volumeDown:
+            music.adjustVolume(by: -0.15)
+            confirmCommand("Volume pra baixo, monstro.", mode: replyMode)
+        case .mutePersonal:
+            muted = true
+            confirmCommand("Incentivo silenciado, Lucas. Comandos continuam valendo.",
+                           mode: replyMode)
+        case .unmutePersonal:
+            muted = false
+            confirmCommand("Personal de volta na área, monstro!", mode: replyMode)
+        case .moreEncouragement:
+            stepIntensity(up: true)
+            confirmCommand("Incentivo no modo \(intensity.name), Lucas. Bora!",
+                           mode: replyMode)
+        case .lessEncouragement:
+            stepIntensity(up: false)
+            confirmCommand("Incentivo no modo \(intensity.name), monstro.",
+                           mode: replyMode)
+        case .playPlaylist(let query):
+            playPlaylistByVoice(query: query, mode: replyMode)
+        case .help:
+            showVoiceHelp = true
+            confirmCommand("Abrindo a lista de comandos, Lucas.", mode: replyMode)
+        case .startWorkout:
+            confirmCommand("Você já tá no meio do treino, monstro. Fecha esse primeiro.",
+                           mode: replyMode)
+        }
+    }
+
+
+    // Comando de música vai pra fonte ativa: arquivos/Apple local
+    // obedecem; player embutido (Spotify/YouTube/Apple link) não
+    // aceita controle externo — avisa a limitação sem fingir.
+    private func routeMusicCommand(_ command: VoiceCommand) -> String {
+        let active = ActiveMusicSource.shared.active
+        if active.hasSuffix("-embed") {
+            let name = active.hasPrefix("spotify") ? "Spotify"
+                : active.hasPrefix("youtube") ? "YouTube" : "Apple Music"
+            return "Esse player do \(name) não aceita comando de fora, Lucas. Pausa no próprio player ou abre o app oficial. Arquivos e Apple local obedecem por voz."
+        }
+        if active == "arquivos" {
+            switch command {
+            case .musicPause: LocalMusicPlayer.shared.pause()
+                return "Música pausada, monstro. Foco total."
+            case .musicResume: LocalMusicPlayer.shared.resume()
+                return "Música de volta, guerreiro!"
+            case .musicNext: LocalMusicPlayer.shared.next()
+                return "Próxima música, monstro."
+            case .musicPrevious: LocalMusicPlayer.shared.previous()
+                return "Música anterior de volta."
+            default: return "Beleza, monstro."
+            }
+        }
+        switch command {
+        case .musicPause: music.pause()
+            return "Música pausada, monstro. Foco total."
+        case .musicResume: music.resume()
+            return "Música de volta, guerreiro!"
+        case .musicNext: music.next()
+            return "Próxima música, monstro."
+        case .musicPrevious: music.previous()
+            return "Música anterior de volta."
+        default: return "Beleza, monstro."
+        }
+    }
+
+    private func setWeightValue(_ value: Double, mode: CommandReplyMode) {
+        let clamped = min(max(value, 0), 500)
+        weightInput = clamped
+        persistExerciseChange { $0.weight = clamped }
+        if let ex = currentExercise {
+            confirmCommand("Carga do \(ex.name.lowercased()) agora é \(formatKg(clamped)), salva no treino.",
+                           mode: mode)
+        }
+    }
+
+    private func setRepsValue(_ value: Int, mode: CommandReplyMode) {
+        let clamped = min(max(value, 0), 100)
+        repsInput = clamped
+        persistExerciseChange { template in
+            template.repMax = max(clamped, 1)
+            if template.repMin > template.repMax {
+                template.repMin = template.repMax
+            }
+        }
+        confirmCommand("Meta agora é \(clamped) repetições nessa série, salva no treino.",
+                       mode: mode)
+    }
+
+    private func changeSetCount(delta: Int, mode: CommandReplyMode) {
+        guard let ex = currentExercise else { return }
+        let newCount = min(max(ex.sets + delta, 1), 10)
+        guard newCount != ex.sets else {
+            confirmCommand(delta > 0 ? "Já tá no teto de séries, monstro."
+                                     : "Não dá pra ficar sem série, Lucas.",
+                           mode: mode)
+            return
+        }
+        persistExerciseChange { $0.sets = newCount }
+        if logs.indices.contains(exerciseIndex) {
+            while logs[exerciseIndex].count < newCount {
+                logs[exerciseIndex].append(
+                    SetLog(reps: ex.repMax, weight: weightInput, done: false))
+            }
+            while logs[exerciseIndex].count > newCount,
+                  let last = logs[exerciseIndex].last, !last.done {
+                logs[exerciseIndex].removeLast()
+            }
+        }
+        confirmCommand("\(ex.name) agora tem \(newCount) séries, salvo no treino.",
+                       mode: mode)
+    }
+
+    private func undoLastSet(mode: CommandReplyMode) {
+        // Acha a última série feita (de trás pra frente).
+        for ei in logs.indices.reversed() {
+            for si in logs[ei].indices.reversed() where logs[ei][si].done {
+                logs[ei][si].done = false
+                exerciseIndex = ei
+                setIndex = si
+                repsInput = logs[ei][si].reps
+                weightInput = logs[ei][si].weight
+                if resting {
+                    resting = false
+                    restEndDate = nil
+                    restPaused = false
+                }
+                setReadySince = Date()
+                setCheckInSpoken = false
+                if let ex = currentExercise {
+                    confirmCommand("Desfeito, Lucas. Volta pra \(ex.name.lowercased()), série \(si + 1). Refaz com técnica.",
+                                   mode: mode)
+                }
+                return
+            }
+        }
+        confirmCommand("Nenhuma série feita pra desfazer ainda, monstro.", mode: mode)
+    }
+
+    private func skipCurrentExercise(mode: CommandReplyMode) {
+        guard let ex = currentExercise else { return }
+        if isLastExercise {
+            confirmCommand("Esse já é o último exercício, Lucas. Fecha ele ou fala encerrar o treino.",
+                           mode: mode)
+            return
+        }
+        if resting {
+            resting = false
+            restEndDate = nil
+            restPaused = false
+        }
+        exerciseIndex += 1
+        setIndex = 0
+        if let next = currentExercise {
+            repsInput = next.repMax
+            weightInput = next.weight
+            setReadySince = Date()
+            setCheckInSpoken = false
+            confirmCommand("Pulei o \(ex.name.lowercased()). Agora é \(next.name), série 1 de \(next.sets). Bora!",
+                           mode: mode)
+        }
+    }
+
+    private func stepIntensity(up: Bool) {
+        let order: [PersonalIntensity] = [.desligado, .leve, .raiz, .insano]
+        let current = order.firstIndex(of: intensity) ?? 2
+        let next = min(max(current + (up ? 1 : -1), 0), order.count - 1)
+        personalSettings.intensityId = order[next].id
+        if order[next] != .desligado { muted = false }
+    }
+
+    private func playPlaylistByVoice(query: String?, mode: CommandReplyMode) {
+        music.refreshAuthorization()
+        let wanted = (query ?? "treino")
+            .folding(options: [.diacriticInsensitive, .caseInsensitive],
+                     locale: Locale(identifier: "pt-BR")).lowercased()
+        let match = music.playlists.first {
+            $0.name.folding(options: [.diacriticInsensitive, .caseInsensitive],
+                            locale: Locale(identifier: "pt-BR"))
+                .lowercased().contains(wanted)
+        } ?? music.playlists.first { $0.name == "Treino" }
+        if let match = match {
+            music.play(playlist: match)
+            confirmCommand("Tocando a playlist \(match.name), monstro!", mode: mode)
+        } else {
+            confirmCommand("Não achei essa playlist na biblioteca, Lucas. Confere a aba Música.",
+                           mode: mode)
+        }
+    }
+
 }

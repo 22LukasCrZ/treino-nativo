@@ -107,6 +107,7 @@ final class VoiceManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
             synth.stopSpeaking(at: .immediate)
         }
         isSpeaking = false
+        LocalMusicPlayer.shared.setDucked(false)
         try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
     }
 
@@ -134,6 +135,7 @@ final class VoiceManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
         utterance.volume = 1.0
         currentUtterance = utterance
         isSpeaking = true
+        LocalMusicPlayer.shared.setDucked(true)
         synth.speak(utterance)
     }
 
@@ -148,6 +150,7 @@ final class VoiceManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
         currentUtterance = nil
         if pending.isEmpty {
             isSpeaking = false
+            LocalMusicPlayer.shared.setDucked(false)
             try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
             drainFinishCallbacks()
         } else {

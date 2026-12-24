@@ -141,6 +141,26 @@ final class MusicManager: NSObject, ObservableObject {
         updateNowPlaying()
     }
 
+    // Volume do sistema via slider do MPVolumeView (a API pública
+    // do player não expõe volume desde o iOS 10).
+    func adjustVolume(by delta: Float) {
+        let volumeView = MPVolumeView(frame: CGRect(x: -100, y: -100, width: 10, height: 10))
+        volumeView.showsRouteButton = false
+        if let window = UIApplication.shared.connectedScenes
+            .compactMap({ $0 as? UIWindowScene })
+            .flatMap({ $0.windows })
+            .first(where: { $0.isKeyWindow }) {
+            window.addSubview(volumeView)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                if let slider = volumeView.subviews
+                    .compactMap({ $0 as? UISlider }).first {
+                    slider.value = min(max(slider.value + delta, 0), 1)
+                }
+                volumeView.removeFromSuperview()
+            }
+        }
+    }
+
     func toggleShuffle() {
         shuffleOn.toggle()
         player.shuffleMode = shuffleOn ? .songs : .off

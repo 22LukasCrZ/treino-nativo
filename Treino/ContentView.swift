@@ -5,7 +5,7 @@ struct ContentView: View {
         TabView {
             WorkoutsView()
                 .tabItem { Label("Treinos", systemImage: "dumbbell.fill") }
-            MusicView()
+            MusicHubView()
                 .tabItem { Label("Música", systemImage: "music.note.list") }
             HistoryView()
                 .tabItem { Label("Histórico", systemImage: "chart.bar.fill") }

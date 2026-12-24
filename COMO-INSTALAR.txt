@@ -1,7 +1,7 @@
 TREINO COM MÚSICA — APP NATIVO iOS (sem pagar a taxa da Apple)
-===============================================================
+==============================================================
 
-ATUALIZAÇÃO — PERSONAL AO VIVO DURANTE O TREINO
+ATUALIZAÇÃO — CONTROLE POR VOZ + FOTOS + CENTRAL DE MÚSICA
 ==============================================================
 Se o app já está instalado, atualiza assim (NÃO apaga o app):
 1. Baixa e extrai o Treino-Nativo-iOS.zip novo no Windows.
@@ -17,38 +17,65 @@ Se o app já está instalado, atualiza assim (NÃO apaga o app):
    e a chave da IA continuam salvos. Isso também renova os 7 dias.
 
 O QUE MUDOU NESTA VERSÃO
-- PERSONAL AO VIVO: agora ele conversa e incentiva DURANTE o
-  treino, falando sozinho nos momentos certos: início (chama
-  pelo nome e anuncia o primeiro exercício), reação a cada
-  série comparando com a meta, exercício novo, última série,
-  metade do treino, último exercício, recorde de carga/volume
-  e resumo falado no fim (séries, tempo e volume).
-- No descanso ele comenta de vez em quando (técnica do próximo
-  exercício, respiração) e cobra se o descanso esticar demais.
-  Fim de descanso continua com apito, vibração e a chamada da
-  próxima série — sem falar por cima de si mesmo.
-- CONVERSA DENTRO DA SESSÃO: na tela do treino, toca no botão
-  grande "Conversar com o personal" uma vez. Ele ouve, responde
-  falando (streaming, igual ao Gemini) e volta a ouvir sozinho,
-  sem sair do treino. Dá pra perguntar técnica, pedir "troca
-  esse exercício", "sobe a carga pra 40" (ele propõe e só aplica
-  se você falar "aplica"), dizer "feito" pra marcar a série,
-  "pausa música", "quanto falta?" e "silencia" / "volta a falar".
-  Toca de novo pra encerrar a conversa; o incentivo automático
-  volta sozinho. Durante a conversa ele não incentiva por cima.
-- INTENSIDADE em Aparência > Personal ao vivo: Desligado (só
-  apito/vibração), Leve (só os marcos), Raiz (padrão, incentivo
-  frequente) e Insano (fala mais: comentário em todo descanso,
-  aviso de 10 segundos e, de vez em quando, uma frase da IA de
-  verdade no descanso longo). Na tela do treino tem botão rápido
-  de silenciar (alto-falante) sem precisar sair da sessão.
-- Os incentivos automáticos são frases locais instantâneas:
-  não gastam cota da IA nem esperam internet. Sem chave de IA,
-  o incentivo e o comando "feito" funcionam igual; só a conversa
-  de verdade precisa da chave grátis (passo 4).
-- Mantido tudo da versão anterior: 8 fontes, 6 estilos de timer
-  de descanso (incl. Relógio do iOS), 24 imagens de exercícios,
-  IA que muda o treino com confirmação e resposta em streaming.
+- CONTROLE POR VOZ DE VERDADE (comandos locais, instantâneos,
+  sem gastar cota da IA): na conversa da sessão ou no botão
+  novo "Comando rápido" (toca, fala um comando, ele executa e
+  confirma falando + aviso verde na tela). Exemplos:
+  * Descanso: "pula o descanso", "mais 15 segundos" / "mais
+    quinze", "tira 15 segundos", "pausa o descanso", "continua
+    o descanso", "descanso de 90 segundos".
+  * Série: "feito", "feito, 12 repetições", "desfazer" /
+    "volta a série", "pula o exercício" / "próximo exercício",
+    "adiciona uma série", "tira uma série", "mais uma
+    repetição", "coloca 12 repetições".
+  * Carga: "aumenta a carga" (+2,5 kg), "aumenta 5 quilos",
+    "diminui a carga", "coloca 40 quilos", "carga pra 42 e
+    meio". Vale na sessão E fica salvo no treino.
+  * Treino: "quanto falta?", "qual a próxima série?",
+    "encerra o treino" (ele pergunta e só fecha se você falar
+    "sim"). Na aba Personal IA: "começa o treino de peito".
+  * Música: "pausa a música", "continua a música", "próxima
+    música", "música anterior", "aumenta o volume", "diminui
+    o volume", "toca minha playlist Treino".
+  * Personal: "silencia", "volta a falar", "mais incentivo",
+    "menos incentivo".
+  Números podem ser falados ("quarenta", "dois e meio") ou
+  digitados pela transcrição ("40 quilos"). O que não for
+  comando reconhecido cai pra conversa com a IA normalmente.
+  Lista completa no botão "Comandos" da sessão, em Aparência
+  ou falando "comandos de voz".
+- FOTOS DOS EXERCÍCIOS: as 24 ilustrações viraram fotos
+  fotorrealistas geradas por IA (atletas fictícios, não pessoas
+  reais) executando cada exercício em academia, mesmo estilo.
+  Miniatura na lista, foto grande na sessão, detalhe ao tocar.
+- CENTRAL DE FONTES na aba Música (4 abas dentro):
+  * ARQUIVOS: importa mp3/m4a/wav do aparelho, copia pra dentro
+    do app e toca offline, sem anúncio, em segundo plano,
+    abaixando quando o personal fala. Play/pausa/próxima/
+    anterior/aleatório/repetir, reordenar com setinhas, apagar.
+    Comando de voz controla tudo.
+  * APPLE: biblioteca local/playlist Treino como antes (sem
+    assinatura, só baixadas) + colar link de playlist/álbum/
+    música da Apple Music com player oficial embutido e botão
+    abrir no app Música. Inteiro no player embutido só logado
+    com assinatura; sem, prévia de 30s.
+  * SPOTIFY: cola link, salva com nome, player oficial embutido
+    + botão abrir no Spotify. Inteiro só com Premium/logado;
+    sem Premium, prévia.
+  * YOUTUBE: cola link de playlist/vídeo, salva, player oficial
+    embutido tocando dentro do app + botão abrir no YouTube.
+    IMPORTANTE: anúncio só some com YouTube Premium na sua
+    conta. O app NÃO bloqueia anúncio nem baixa áudio do
+    YouTube (viola os termos deles). Sem anúncio de verdade:
+    arquivos próprios e biblioteca Apple local.
+  Links favoritos ficam salvos por fonte, um toque pra tocar,
+  lixeira pra apagar. Comando de voz de música controla a
+  fonte ativa quando dá (arquivos/Apple local sim; player
+  embutido não aceita controle de fora e o personal avisa).
+- Mantido tudo da versão anterior: Personal ao vivo incentivando
+  durante o treino, conversa em streaming, 8 fontes, 6 estilos
+  de timer de descanso (incl. Relógio do iOS) e IA que muda o
+  treino com confirmação.
 
 Mesmo caminho do cronômetro que já funcionou: compila num Mac na
 nuvem (Codemagic), instala pelo Windows com Sideloadly assinando com
