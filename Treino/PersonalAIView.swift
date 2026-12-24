@@ -442,11 +442,13 @@ struct PersonalAIView: View {
                 $0.name.folding(options: [.diacriticInsensitive, .caseInsensitive],
                                 locale: Locale(identifier: "pt-BR"))
                     .lowercased().contains(q)
-            } ?? store.workouts.first {
-                q.split(separator: " ").contains { word in
-                    $0.name.folding(options: [.diacriticInsensitive, .caseInsensitive],
-                                    locale: Locale(identifier: "pt-BR"))
-                        .lowercased().contains(word)
+            } ?? store.workouts.first { workout in
+                let workoutName = workout.name
+                    .folding(options: [.diacriticInsensitive, .caseInsensitive],
+                             locale: Locale(identifier: "pt-BR"))
+                    .lowercased()
+                return q.split(separator: " ").contains { word in
+                    workoutName.contains(word)
                 }
             }
             if let match = match {
