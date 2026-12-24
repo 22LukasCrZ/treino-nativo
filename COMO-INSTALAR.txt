@@ -1,6 +1,75 @@
 TREINO COM MÚSICA — APP NATIVO iOS (sem pagar a taxa da Apple)
 ==============================================================
 
+ATUALIZACAO — CAPA PERSONALIZADA + ICONES DO APP
+==============================================================
+Atualiza igual as outras versoes (NAO apaga o app): sobe TODO o
+conteudo do ZIP novo por cima no repo treino-nativo, Codemagic
+Start new build, baixa o Treino.ipa e instala pelo Sideloadly
+POR CIMA nos DOIS aparelhos. Dados, chave da IA e sincronizacao
+continuam; tambem renova os 7 dias.
+
+IMAGEM DE CAPA (tua foto dentro do app):
+Aba Aparencia > Imagem de capa > Escolher foto da galeria (ou
+arquivo). A foto aparece como banner no topo da tela de Treinos,
+com o titulo por cima. Na mesma tela da pra ajustar zoom e
+posicao com os sliders e remover pra voltar ao banner padrao.
+A capa SINCRONIZA iPhone <-> iPad pela pasta do iCloud Drive
+(escolhe num aparelho, aparece no outro ao abrir o app).
+Remover a capa tambem sincroniza. A foto fica guardada so nos
+teus aparelhos e na tua pasta do iCloud, redimensionada.
+
+ICONE NA TELA INICIAL:
+Aba Aparencia > Icone do app: 8 opcoes (Padrao, Laranja, Neon,
+Grena, Azul, Preto, Chama, Verde). Toca numa e confirma o
+avisinho do iPhone. Limitacao honesta: o iOS NAO aceita foto
+qualquer como icone do app, so icones que ja vem dentro do app
+na compilacao — por isso as opcoes prontas. Tua foto vai na
+capa, dentro do app. O icone e por aparelho: escolhe em cada
+um se quiser igual nos dois.
+
+
+ATUALIZAÇÃO — SINCRONIZAÇÃO AUTOMÁTICA IPHONE + IPAD
+==============================================================
+Atualiza igual às outras versões (NÃO apaga o app): sobe TODO o
+conteúdo do ZIP novo por cima no repo treino-nativo, Codemagic
+Start new build, baixa o Treino.ipa e instala pelo Sideloadly
+POR CIMA nos DOIS aparelhos (iPhone e iPad). Dados e chave da
+IA continuam salvos; também renova os 7 dias.
+
+LIGAR A SINCRONIZAÇÃO (uma vez em cada aparelho):
+1. Confere se iPhone e iPad estão na MESMA conta Apple e com
+   o iCloud Drive ligado nos dois:
+   Ajustes > teu nome > iCloud > iCloud Drive (ligado).
+2. No app Arquivos (num dos aparelhos), entra no iCloud Drive
+   e cria uma pasta chamada: Treino Lucas
+3. No app Treino: aba Aparência > Sincronização iPhone e iPad
+   > Escolher pasta do iCloud Drive > seleciona a pasta
+   Treino Lucas. Ele sincroniza na hora.
+4. No outro aparelho, abre o app atualizado e escolhe a MESMA
+   pasta Treino Lucas. Pronto.
+Na primeira sincronização ele MESCLA os dois lados sem apagar
+nada (treino igual nos dois não duplica) e guarda um backup
+local antes. Depois é automático: ao abrir o app, ao voltar
+pra ele e logo após cada mudança. Na tela de sincronização
+aparece "Sincronizado às HH:MM" e tem botão Sincronizar agora,
+Desligar e backup manual (exportar/importar arquivo).
+
+O QUE SINCRONIZA: treinos e exercícios, histórico de sessões,
+cargas, fonte/tamanho/peso, estilo do timer de descanso,
+intensidade do personal e links salvos de Apple Music /
+Spotify / YouTube.
+O QUE NÃO SINCRONIZA: a chave da IA (cola uma vez em cada
+aparelho, por segurança), arquivos de música importados e a
+biblioteca local da Apple de cada aparelho.
+LIMITES: só sincroniza com o app aberto ou ao voltar pra ele,
+precisa de internet e do iCloud Drive ligado na mesma conta.
+Se os dois aparelhos mudarem o MESMO treino ao mesmo tempo,
+vale a alteração mais recente daquele treino. Exclusões também
+sincronizam. Se der erro, a tela mostra o motivo — geralmente
+é iCloud Drive desligado ou arquivo ainda baixando; espera um
+pouco e toca em Sincronizar agora.
+
 ATUALIZAÇÃO — CONTROLE POR VOZ + FOTOS + CENTRAL DE MÚSICA
 ==============================================================
 Se o app já está instalado, atualiza assim (NÃO apaga o app):

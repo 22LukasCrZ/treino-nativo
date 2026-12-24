@@ -51,6 +51,10 @@ struct SavedMusicLink: Identifiable, Codable, Equatable {
 }
 
 final class MusicLinksStore: ObservableObject {
+    // Instância única: a tela de música e a sincronização
+    // enxergam os mesmos links salvos.
+    static let shared = MusicLinksStore()
+
     @Published var links: [SavedMusicLink] = [] {
         didSet { persist() }
     }
@@ -446,7 +450,7 @@ final class LocalMusicPlayer: NSObject, ObservableObject {
 struct MusicHubView: View {
     @EnvironmentObject var music: MusicManager
     @StateObject private var local = LocalMusicPlayer.shared
-    @StateObject private var linksStore = MusicLinksStore()
+    @StateObject private var linksStore = MusicLinksStore.shared
     @StateObject private var activeSource = ActiveMusicSource.shared
 
     @State private var section: Int = 0 // 0 arquivos, 1 apple, 2 spotify, 3 youtube

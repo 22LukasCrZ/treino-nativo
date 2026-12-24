@@ -176,6 +176,8 @@ struct AppearanceView: View {
     @EnvironmentObject var timerSettings: RestTimerSettings
     @EnvironmentObject var personalSettings: PersonalSettings
     @EnvironmentObject var voice: VoiceManager
+    @EnvironmentObject var sync: SyncEngine
+    @EnvironmentObject var cover: CoverSettings
 
     var body: some View {
         NavigationStack {
@@ -183,6 +185,99 @@ struct AppearanceView: View {
                 Theme.background.ignoresSafeArea()
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
+                        NavigationLink {
+                            SyncView()
+                        } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: sync.enabled && sync.hasFolder
+                                      ? "checkmark.icloud.fill" : "icloud")
+                                    .foregroundColor(sync.enabled && sync.hasFolder
+                                                     ? Theme.green : .white.opacity(0.6))
+                                    .appFont(size: 28)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text("Sincronização iPhone e iPad")
+                                        .appFont(.headline, weight: .bold)
+                                        .foregroundColor(.white)
+                                    Text(sync.statusText)
+                                        .appFont(.footnote)
+                                        .foregroundColor(.white.opacity(0.65))
+                                        .multilineTextAlignment(.leading)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .foregroundColor(.white.opacity(0.4))
+                            }
+                            .padding()
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Theme.card)
+                            .cornerRadius(14)
+                        }
+
+                        NavigationLink {
+                            CoverSettingsView()
+                        } label: {
+                            HStack(spacing: 12) {
+                                if let coverImage = cover.image {
+                                    Image(uiImage: coverImage)
+                                        .resizable()
+                                        .scaledToFill()
+                                        .frame(width: 54, height: 54)
+                                        .clipped()
+                                        .cornerRadius(12)
+                                } else {
+                                    Image(systemName: "photo.fill")
+                                        .foregroundColor(.white.opacity(0.6))
+                                        .appFont(size: 28)
+                                        .frame(width: 54, height: 54)
+                                }
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text("Imagem de capa")
+                                        .appFont(.headline, weight: .bold)
+                                        .foregroundColor(.white)
+                                    Text(cover.hasCover
+                                         ? "Tua foto no topo da tela de Treinos. Toca pra trocar ou ajustar."
+                                         : "Escolhe uma foto tua pra capa do app. Sincroniza pro iPad.")
+                                        .appFont(.footnote)
+                                        .foregroundColor(.white.opacity(0.65))
+                                        .multilineTextAlignment(.leading)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .foregroundColor(.white.opacity(0.4))
+                            }
+                            .padding()
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Theme.card)
+                            .cornerRadius(14)
+                        }
+
+                        NavigationLink {
+                            IconPickerView()
+                        } label: {
+                            HStack(spacing: 12) {
+                                Image("icon-preview-padrao")
+                                    .resizable()
+                                    .frame(width: 54, height: 54)
+                                    .cornerRadius(12)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text("Ícone do app")
+                                        .appFont(.headline, weight: .bold)
+                                        .foregroundColor(.white)
+                                    Text("8 opções de ícone pra tela inicial: laranja, neon, chama e mais.")
+                                        .appFont(.footnote)
+                                        .foregroundColor(.white.opacity(0.65))
+                                        .multilineTextAlignment(.leading)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .foregroundColor(.white.opacity(0.4))
+                            }
+                            .padding()
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Theme.card)
+                            .cornerRadius(14)
+                        }
+
                         Text("Escolhe a fonte do app, monstro. Vale pra todas as telas e fica salvo.")
                             .appFont(.subheadline)
                             .foregroundColor(.white.opacity(0.8))

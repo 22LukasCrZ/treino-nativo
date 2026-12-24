@@ -1,6 +1,9 @@
 import SwiftUI
 
 struct ContentView: View {
+    @EnvironmentObject var sync: SyncEngine
+    @Environment(\.scenePhase) private var scenePhase
+
     var body: some View {
         TabView {
             WorkoutsView()
@@ -15,6 +18,10 @@ struct ContentView: View {
                 .tabItem { Label("Aparência", systemImage: "textformat") }
         }
         .tint(Theme.accent)
+        .onAppear { sync.appBecameActive() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { sync.appBecameActive() }
+        }
     }
 }
 
@@ -33,6 +40,7 @@ struct WorkoutsView: View {
                 Theme.background.ignoresSafeArea()
                 ScrollView {
                     VStack(spacing: 14) {
+                        CoverBannerView()
                         ForEach(store.workouts) { workout in
                             workoutCard(workout)
                         }
