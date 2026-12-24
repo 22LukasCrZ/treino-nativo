@@ -1,6 +1,55 @@
 TREINO COM MÚSICA — APP NATIVO iOS (sem pagar a taxa da Apple)
 ===============================================================
 
+ATUALIZAÇÃO — PERSONAL AO VIVO DURANTE O TREINO
+==============================================================
+Se o app já está instalado, atualiza assim (NÃO apaga o app):
+1. Baixa e extrai o Treino-Nativo-iOS.zip novo no Windows.
+2. No GitHub, repo treino-nativo: Add file > Upload files e
+   arrasta TODO o conteúdo extraído por cima (pasta Treino,
+   project.yml, codemagic.yaml). Commit changes.
+   Se o GitHub perguntar, confirma substituir os arquivos iguais.
+3. Codemagic: Start new build (branch main, workflow
+   "Compilar Treino iOS (sem assinatura)"). Verde = baixa o
+   Treino.ipa novo em Artifacts.
+4. Sideloadly: aparelho plugado, arrasta o Treino.ipa novo,
+   Start — instala POR CIMA. Histórico, treinos, fonte, timer
+   e a chave da IA continuam salvos. Isso também renova os 7 dias.
+
+O QUE MUDOU NESTA VERSÃO
+- PERSONAL AO VIVO: agora ele conversa e incentiva DURANTE o
+  treino, falando sozinho nos momentos certos: início (chama
+  pelo nome e anuncia o primeiro exercício), reação a cada
+  série comparando com a meta, exercício novo, última série,
+  metade do treino, último exercício, recorde de carga/volume
+  e resumo falado no fim (séries, tempo e volume).
+- No descanso ele comenta de vez em quando (técnica do próximo
+  exercício, respiração) e cobra se o descanso esticar demais.
+  Fim de descanso continua com apito, vibração e a chamada da
+  próxima série — sem falar por cima de si mesmo.
+- CONVERSA DENTRO DA SESSÃO: na tela do treino, toca no botão
+  grande "Conversar com o personal" uma vez. Ele ouve, responde
+  falando (streaming, igual ao Gemini) e volta a ouvir sozinho,
+  sem sair do treino. Dá pra perguntar técnica, pedir "troca
+  esse exercício", "sobe a carga pra 40" (ele propõe e só aplica
+  se você falar "aplica"), dizer "feito" pra marcar a série,
+  "pausa música", "quanto falta?" e "silencia" / "volta a falar".
+  Toca de novo pra encerrar a conversa; o incentivo automático
+  volta sozinho. Durante a conversa ele não incentiva por cima.
+- INTENSIDADE em Aparência > Personal ao vivo: Desligado (só
+  apito/vibração), Leve (só os marcos), Raiz (padrão, incentivo
+  frequente) e Insano (fala mais: comentário em todo descanso,
+  aviso de 10 segundos e, de vez em quando, uma frase da IA de
+  verdade no descanso longo). Na tela do treino tem botão rápido
+  de silenciar (alto-falante) sem precisar sair da sessão.
+- Os incentivos automáticos são frases locais instantâneas:
+  não gastam cota da IA nem esperam internet. Sem chave de IA,
+  o incentivo e o comando "feito" funcionam igual; só a conversa
+  de verdade precisa da chave grátis (passo 4).
+- Mantido tudo da versão anterior: 8 fontes, 6 estilos de timer
+  de descanso (incl. Relógio do iOS), 24 imagens de exercícios,
+  IA que muda o treino com confirmação e resposta em streaming.
+
 Mesmo caminho do cronômetro que já funcionou: compila num Mac na
 nuvem (Codemagic), instala pelo Windows com Sideloadly assinando com
 seu Apple ID gratuito. Vale por 7 dias; depois renova plugando no PC
@@ -23,8 +72,10 @@ O QUE O APP FAZ
   falando e volta a ouvir sozinho), monta treino com aprovação
   sua antes de salvar e analisa seu progresso com base no
   histórico real. Sem chave, o personal local continua igual.
-- Comando de voz no treino: toca no microfone e fala "feito",
-  "pausa música" ou "continua música".
+- Personal ao vivo no treino: incentivo falado automático e
+  conversa por voz dentro da sessão (botão grande na tela do
+  treino): "feito", "pausa música", técnica, trocar exercício
+  ou carga com confirmação. Intensidade em Aparência.
 
 PASSO 1 — SUBIR NO GITHUB (repo novo)
 1. Baixa e extrai o Treino-Nativo-iOS.zip no Windows.
@@ -88,7 +139,8 @@ LIMITAÇÕES HONESTAS
 - A IA precisa de internet e da sua chave gratuita (passo 4).
   Sem chave ou sem internet, vale o personal local: voz do
   descanso, comandos e progressão automática.
-- Comando de voz: precisa tocar no microfone pra começar a ouvir
-  (o iOS não deixa ouvir o tempo todo em segundo plano). Depois de
-  falar "feito", ele marca a série sozinho.
+- Conversa na sessão: precisa tocar no botão do personal pra
+  começar a ouvir (o iOS não deixa ouvir o tempo todo em segundo
+  plano). Depois ele ouve, responde e volta a ouvir sozinho até
+  você tocar de novo. O incentivo automático não precisa de toque.
 - Quando o personal fala, a música abaixa (duck) e volta sozinha.

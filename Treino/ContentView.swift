@@ -11,6 +11,8 @@ struct ContentView: View {
                 .tabItem { Label("Histórico", systemImage: "chart.bar.fill") }
             PersonalAIView()
                 .tabItem { Label("Personal IA", systemImage: "flame.fill") }
+            AppearanceView()
+                .tabItem { Label("Aparência", systemImage: "textformat") }
         }
         .tint(Theme.accent)
     }
@@ -23,6 +25,7 @@ struct WorkoutsView: View {
     @State private var editing: Workout?
     @State private var starting: Workout?
     @State private var showNew = false
+    @State private var selectedExercise: ExerciseSelection?
 
     var body: some View {
         NavigationStack {
@@ -37,7 +40,7 @@ struct WorkoutsView: View {
                             showNew = true
                         } label: {
                             Label("Novo treino", systemImage: "plus.circle.fill")
-                                .font(.headline)
+                                .appFont(.headline)
                                 .frame(maxWidth: .infinity)
                                 .padding()
                                 .background(Theme.card)
@@ -59,6 +62,9 @@ struct WorkoutsView: View {
             .fullScreenCover(item: $starting) { workout in
                 SessionView(workout: workout)
             }
+            .sheet(item: $selectedExercise) { selection in
+                ExerciseImageDetailView(selection: selection)
+            }
         }
     }
 
@@ -66,37 +72,46 @@ struct WorkoutsView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text(workout.name)
-                    .font(.title3.bold())
+                    .appFont(.title3, weight: .bold)
                     .foregroundColor(.white)
                 Spacer()
                 Button {
                     editing = workout
                 } label: {
-                    Image(systemName: "pencil.circle.fill").font(.title2)
+                    Image(systemName: "pencil.circle.fill").appFont(.title2)
                 }
                 Button(role: .destructive) {
                     store.deleteWorkout(workout)
                 } label: {
-                    Image(systemName: "trash.circle.fill").font(.title2).foregroundColor(.red)
+                    Image(systemName: "trash.circle.fill").appFont(.title2).foregroundColor(.red)
                 }
             }
             ForEach(workout.exercises) { ex in
-                HStack {
-                    Text(ex.name).foregroundColor(.white.opacity(0.9))
-                    Spacer()
-                    Text("\(ex.sets)x\(ex.repMin)-\(ex.repMax)")
-                        .foregroundColor(.white.opacity(0.6))
-                    if ex.weight > 0 {
-                        Text(formatKg(ex.weight)).foregroundColor(Theme.green)
+                Button {
+                    selectedExercise = ExerciseSelection(
+                        name: ex.name,
+                        detail: "\(ex.sets) séries de \(ex.repMin)-\(ex.repMax) reps · descanso \(ex.restSeconds)s"
+                            + (ex.weight > 0 ? " · \(formatKg(ex.weight))" : ""))
+                } label: {
+                    HStack(spacing: 10) {
+                        ExerciseThumb(exerciseName: ex.name)
+                        Text(ex.name).foregroundColor(.white.opacity(0.9))
+                        Spacer()
+                        Text("\(ex.sets)x\(ex.repMin)-\(ex.repMax)")
+                            .foregroundColor(.white.opacity(0.6))
+                        if ex.weight > 0 {
+                            Text(formatKg(ex.weight)).foregroundColor(Theme.green)
+                        }
                     }
+                    .appFont(.subheadline)
                 }
-                .font(.subheadline)
+                .buttonStyle(.plain)
             }
             Button {
                 starting = workout
             } label: {
                 Text("Começar treino")
-                    .font(.headline)
+                    .appFont(.headline)
                     .foregroundColor(.white)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 12)
@@ -208,7 +223,7 @@ struct MusicView: View {
                         }
                         if !music.statusMessage.isEmpty {
                             Text(music.statusMessage)
-                                .font(.footnote)
+                                .appFont(.footnote)
                                 .foregroundColor(.white.opacity(0.75))
                                 .multilineTextAlignment(.center)
                         }
@@ -231,12 +246,12 @@ struct MusicView: View {
                     .cornerRadius(16)
             } else {
                 Image(systemName: "music.note")
-                    .font(.system(size: 70))
+                    .appFont(size: 70)
                     .foregroundColor(.white.opacity(0.5))
                     .padding(.top, 10)
             }
             Text(music.nowTitle.isEmpty ? "Nada tocando" : music.nowTitle)
-                .font(.headline)
+                .appFont(.headline)
                 .foregroundColor(.white)
                 .multilineTextAlignment(.center)
             if !music.nowArtist.isEmpty {
@@ -245,18 +260,18 @@ struct MusicView: View {
             }
             HStack(spacing: 34) {
                 Button { music.previous() } label: {
-                    Image(systemName: "backward.fill").font(.title)
+                    Image(systemName: "backward.fill").appFont(.title)
                 }
                 Button { music.togglePlayPause() } label: {
                     Image(systemName: music.isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                        .font(.system(size: 56))
+                        .appFont(size: 56)
                 }
                 Button { music.next() } label: {
-                    Image(systemName: "forward.fill").font(.title)
+                    Image(systemName: "forward.fill").appFont(.title)
                 }
                 Button { music.toggleShuffle() } label: {
                     Image(systemName: "shuffle")
-                        .font(.title2)
+                        .appFont(.title2)
                         .foregroundColor(music.shuffleOn ? Theme.green : .white.opacity(0.6))
                 }
             }
@@ -272,11 +287,11 @@ struct MusicView: View {
         HStack(spacing: 12) {
             Image(systemName: playlist.name == "Treino" ? "flame.fill" : "music.note.list")
                 .foregroundColor(playlist.name == "Treino" ? .orange : .white.opacity(0.7))
-                .font(.title2)
+                .appFont(.title2)
             VStack(alignment: .leading) {
-                Text(playlist.name).foregroundColor(.white).font(.headline)
+                Text(playlist.name).foregroundColor(.white).appFont(.headline)
                 Text("\(playlist.localCount) baixadas de \(playlist.totalCount)")
-                    .font(.footnote)
+                    .appFont(.footnote)
                     .foregroundColor(.white.opacity(0.6))
             }
             Spacer()
@@ -284,7 +299,7 @@ struct MusicView: View {
                 music.play(playlist: playlist)
             } label: {
                 Image(systemName: "play.circle.fill")
-                    .font(.system(size: 38))
+                    .appFont(size: 38)
                     .foregroundColor(Theme.green)
             }
         }
@@ -305,7 +320,7 @@ struct HistoryView: View {
                 Theme.background.ignoresSafeArea()
                 if store.sessions.isEmpty {
                     VStack(spacing: 10) {
-                        Image(systemName: "chart.bar.fill").font(.largeTitle).foregroundColor(.white.opacity(0.5))
+                        Image(systemName: "chart.bar.fill").appFont(.largeTitle).foregroundColor(.white.opacity(0.5))
                         Text("Nenhum treino concluído ainda, Lucas.")
                             .foregroundColor(.white)
                         Text("Fecha o primeiro que o histórico começa aqui.")
@@ -330,7 +345,7 @@ struct HistoryView: View {
     private func sessionCard(_ session: WorkoutSession) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(session.workoutName).font(.headline).foregroundColor(.white)
+                Text(session.workoutName).appFont(.headline).foregroundColor(.white)
                 Spacer()
                 Button(role: .destructive) {
                     store.deleteSession(session)
@@ -339,13 +354,13 @@ struct HistoryView: View {
                 }
             }
             Text(session.date.formatted(date: .abbreviated, time: .shortened))
-                .font(.footnote).foregroundColor(.white.opacity(0.6))
+                .appFont(.footnote).foregroundColor(.white.opacity(0.6))
             HStack(spacing: 16) {
                 Label(formatDuration(session.durationSeconds), systemImage: "clock")
                 Label("\(session.totalSets) séries", systemImage: "checkmark.circle")
                 Label("\(Int(session.volume)) kg vol.", systemImage: "scalemass")
             }
-            .font(.subheadline)
+            .appFont(.subheadline)
             .foregroundColor(.white.opacity(0.85))
             ForEach(session.entries) { entry in
                 let done = entry.sets.filter { $0.done }
@@ -357,7 +372,7 @@ struct HistoryView: View {
                              + " · " + formatKg(done.map { $0.weight }.max() ?? 0))
                             .foregroundColor(.white.opacity(0.6))
                     }
-                    .font(.footnote)
+                    .appFont(.footnote)
                 }
             }
         }
@@ -390,7 +405,7 @@ struct PersonalView: View {
                             voice.speak("Fala, Lucas! Personal raiz na área. Sem mimimi e sem desculpa: bora esmagar esse treino, monstro!")
                         } label: {
                             Label("Testar a voz do personal", systemImage: "speaker.wave.3.fill")
-                                .font(.headline)
+                                .appFont(.headline)
                                 .frame(maxWidth: .infinity)
                                 .padding()
                                 .background(Theme.card)
@@ -398,7 +413,7 @@ struct PersonalView: View {
                         }
 
                         Text("Progressão — ordem do personal")
-                            .font(.title3.bold())
+                            .appFont(.title3, weight: .bold)
                             .foregroundColor(.white)
 
                         ForEach(store.progressionTips(), id: \.self) { tip in
@@ -413,7 +428,7 @@ struct PersonalView: View {
                         }
 
                         Text("Regra da casa: bateu o topo das repetições em todas as séries, a carga sobe sozinha no próximo treino. Não bateu, mantém e busca mais uma repetição.")
-                            .font(.footnote)
+                            .appFont(.footnote)
                             .foregroundColor(.white.opacity(0.65))
                     }
                     .padding()

@@ -15,6 +15,8 @@ struct PersonalAIView: View {
     @State private var status: String = ""
     @State private var continuousVoice: Bool = false
     @State private var showConfig: Bool = false
+    @State private var pendingChange: PendingWorkoutChange?
+    @State private var selectedExercise: ExerciseSelection?
 
     // Montar treino
     @State private var goal: String = "Hipertrofia"
@@ -50,7 +52,7 @@ struct PersonalAIView: View {
 
                         if !status.isEmpty {
                             Text(status)
-                                .font(.footnote)
+                                .appFont(.footnote)
                                 .foregroundColor(.orange)
                                 .padding()
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -79,10 +81,14 @@ struct PersonalAIView: View {
             .fullScreenCover(item: $startingProposal) { workout in
                 SessionView(workout: workout)
             }
+            .sheet(item: $selectedExercise) { selection in
+                ExerciseImageDetailView(selection: selection)
+            }
             .onAppear {
                 listener.onFinishedSpeaking = { text in
                     send(text: text, speakReply: true)
                 }
+                listener.silenceInterval = settings.silenceSeconds
                 listener.onError = { message in
                     continuousVoice = false
                     status = message
@@ -99,17 +105,17 @@ struct PersonalAIView: View {
                 .foregroundColor(.white)
             if settings.hasKey {
                 Label("IA de verdade ligada (\(settings.provider.name))", systemImage: "bolt.fill")
-                    .font(.subheadline.bold())
+                    .appFont(.subheadline, weight: .bold)
                     .foregroundColor(Theme.green)
             } else {
                 Label("IA de verdade desligada: falta colar sua chave grátis.", systemImage: "bolt.slash.fill")
-                    .font(.subheadline.bold())
+                    .appFont(.subheadline, weight: .bold)
                     .foregroundColor(.orange)
                 Button {
                     showConfig = true
                 } label: {
                     Text("Configurar IA grátis")
-                        .font(.headline)
+                        .appFont(.headline)
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 10)
@@ -117,7 +123,7 @@ struct PersonalAIView: View {
                         .cornerRadius(12)
                 }
                 Text("Sem chave, o personal local aqui embaixo continua funcionando (voz, descanso e progressão).")
-                    .font(.footnote)
+                    .appFont(.footnote)
                     .foregroundColor(.white.opacity(0.7))
             }
         }
@@ -132,8 +138,8 @@ struct PersonalAIView: View {
     private var chatSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             if chat.isEmpty {
-                Text("Pergunta qualquer coisa do treino: \"tô travado no supino\", \"o que faço hoje?\", \"posso trocar agachamento por leg press?\"")
-                    .font(.subheadline)
+                Text("Pergunta ou manda mudar o treino: \"tô travado no supino\", \"troca agachamento por leg press\", \"sobe o supino pra 40kg\", \"cria um treino de costas\". Ele propõe e só aplica se você confirmar.")
+                    .appFont(.subheadline)
                     .foregroundColor(.white.opacity(0.75))
             }
             ForEach(Array(chat.enumerated()), id: \.offset) { _, message in
@@ -154,6 +160,9 @@ struct PersonalAIView: View {
                         .foregroundColor(.white.opacity(0.8))
                 }
             }
+            if let pending = pendingChange {
+                pendingChangeCard(pending)
+            }
             if listener.isListening {
                 Text(listener.transcript.isEmpty ? "Ouvindo... fala aí, monstro." : listener.transcript)
                     .foregroundColor(Theme.green)
@@ -168,7 +177,7 @@ struct PersonalAIView: View {
             } label: {
                 Label(continuousVoice ? "Parar conversa por voz" : "Conversar por voz (mãos livres)",
                       systemImage: continuousVoice ? "stop.circle.fill" : "mic.circle.fill")
-                    .font(.headline)
+                    .appFont(.headline)
                     .foregroundColor(.white)
                     .frame(maxWidth: .infinity)
                     .padding()
@@ -176,7 +185,7 @@ struct PersonalAIView: View {
                     .cornerRadius(14)
             }
             Text("Toca uma vez, fala e para de falar: ele responde falando sozinho e volta a ouvir. Toca de novo pra encerrar. Sem clicar durante o treino.")
-                .font(.footnote)
+                .appFont(.footnote)
                 .foregroundColor(.white.opacity(0.65))
 
             HStack(spacing: 10) {
@@ -187,7 +196,7 @@ struct PersonalAIView: View {
                     input = ""
                     send(text: text, speakReply: false)
                 } label: {
-                    Image(systemName: "paperplane.fill").font(.title2)
+                    Image(systemName: "paperplane.fill").appFont(.title2)
                 }
                 .disabled(busy || input.trimmingCharacters(in: .whitespaces).isEmpty)
             }
@@ -212,9 +221,80 @@ struct PersonalAIView: View {
         listener.start()
     }
 
+    // Confirmação de mudança pendente ("aplica" / "não"), por voz ou texto.
+    private func handleConfirmationIfNeeded(_ text: String, speakReply: Bool) -> Bool {
+        guard let pending = pendingChange else { return false }
+        let n = text.folding(options: [.diacriticInsensitive, .caseInsensitive],
+                             locale: Locale(identifier: "pt-BR")).lowercased()
+        let yesWords = ["aplica", "aplicar", "pode aplicar", "confirma", "confirmado",
+                        "isso ai", "manda ver", "fechado"]
+        let noWords = ["nao aplica", "nao", "cancela", "deixa pra la", "esquece", "para ai", "para com isso"]
+        // Negação primeiro: "não aplica" contém "aplica", mas é não.
+        let isNo = noWords.contains { n.contains($0) }
+        let stripped = n.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
+        let isYes = !isNo && (yesWords.contains { n.contains($0) } || stripped == "sim")
+        guard isYes || isNo else { return false }
+
+        chat.append(AIMessage(role: "user", content: text))
+        pendingChange = nil
+        let reply: String
+        if isYes {
+            WorkoutChangeEngine.apply(pending, to: store)
+            reply = "Aplicado, monstro! " + pending.summary.joined(separator: " ")
+                + " Confere lá na aba Treinos."
+        } else {
+            reply = "Beleza, não mexi em nada. Treino segue como estava, guerreiro."
+        }
+        chat.append(AIMessage(role: "assistant", content: reply))
+        if speakReply {
+            voice.speak(reply) {
+                if continuousVoice { listener.start() }
+            }
+        }
+        return true
+    }
+
+    private func pendingChangeCard(_ pending: PendingWorkoutChange) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("Mudança proposta — confirma aí, monstro?", systemImage: "wand.and.stars")
+                .appFont(.headline).foregroundColor(.orange)
+            ForEach(pending.summary, id: \.self) { line in
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: "arrow.right.circle.fill").foregroundColor(Theme.green)
+                    Text(line).foregroundColor(.white.opacity(0.92)).appFont(.subheadline)
+                }
+            }
+            HStack(spacing: 10) {
+                Button {
+                    _ = handleConfirmationIfNeeded("aplica", speakReply: continuousVoice)
+                } label: {
+                    Text("Aplicar")
+                        .appFont(.headline).foregroundColor(.white)
+                        .frame(maxWidth: .infinity).padding(.vertical, 12)
+                        .background(Theme.green.opacity(0.75)).cornerRadius(12)
+                }
+                Button {
+                    _ = handleConfirmationIfNeeded("não", speakReply: continuousVoice)
+                } label: {
+                    Text("Não aplicar")
+                        .appFont(.headline).foregroundColor(.white)
+                        .frame(maxWidth: .infinity).padding(.vertical, 12)
+                        .background(Color.red.opacity(0.7)).cornerRadius(12)
+                }
+            }
+            Text("Por voz é só falar \"aplica\" ou \"não\". Nada muda sem sua confirmação.")
+                .appFont(.footnote).foregroundColor(.white.opacity(0.6))
+        }
+        .padding()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.card)
+        .cornerRadius(16)
+    }
+
     private func send(text raw: String, speakReply: Bool) {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !busy else { return }
+        if handleConfirmationIfNeeded(text, speakReply: speakReply) { return }
         guard settings.hasKey else {
             status = AIError.noKey.errorDescription ?? ""
             continuousVoice = false
@@ -222,21 +302,90 @@ struct PersonalAIView: View {
         }
         status = ""
         busy = true
+        listener.silenceInterval = settings.silenceSeconds
         let history = chat
         chat.append(AIMessage(role: "user", content: text))
-        let messages = PersonalAI.messages(store: store, history: history, userText: text)
+        chat.append(AIMessage(role: "assistant", content: ""))
+        let assistantIndex = chat.count - 1
+        let messages = PersonalAI.messages(store: store, history: history,
+                                           userText: text, allowActions: true)
         let currentSettings = settings
+        let currentStore = store
+        // Voz: resposta curta e falada frase a frase conforme o
+        // streaming chega — sem esperar a resposta inteira.
+        let maxTokens = speakReply ? 220 : 400
         Task {
+            var rawReply = ""
+            var spokenBuffer = ""
+            var spokeSomething = false
             do {
-                let reply = try await AIClient.chat(settings: currentSettings, messages: messages, maxTokens: 500)
+                let reply = try await AIClient.chatStream(
+                    settings: currentSettings, messages: messages,
+                    maxTokens: maxTokens, temperature: 0.6
+                ) { piece in
+                    rawReply += piece
+                    let display = WorkoutActionParser.displayText(from: rawReply)
+                    DispatchQueue.main.async {
+                        if chat.indices.contains(assistantIndex) {
+                            chat[assistantIndex].content = display
+                        }
+                    }
+                    if speakReply {
+                        spokenBuffer += piece
+                        // Não fala o bloco de ações.
+                        if let cut = spokenBuffer.range(of: "<acoes>") {
+                            spokenBuffer = String(spokenBuffer[..<cut.lowerBound])
+                        }
+                        let sentences = SentenceSplitter.extract(from: &spokenBuffer)
+                        for sentence in sentences {
+                            spokeSomething = true
+                            DispatchQueue.main.async {
+                                voice.speakQueued(sentence)
+                            }
+                        }
+                    }
+                }
+                let parsed = WorkoutActionParser.split(reply)
+                let pending = WorkoutChangeEngine.validate(actions: parsed.actions,
+                                                           store: currentStore)
+                var finalText = parsed.text
+                if pending != nil && !finalText.lowercased().contains("aplica") {
+                    finalText += " Aplico aí, monstro? Fala aplica ou não."
+                }
+                if finalText.isEmpty {
+                    finalText = pending != nil
+                        ? "Montei a mudança, monstro. Aplico aí? Fala aplica ou não."
+                        : "Fala de novo, monstro, que eu não peguei."
+                }
+                // Fala o resto que ainda não foi falado.
+                if speakReply {
+                    var rest = spokenBuffer
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                    if pending != nil && !spokeSomething {
+                        rest = finalText
+                    } else if pending != nil && !rest.lowercased().contains("aplica")
+                        && !finalText.lowercased().contains("aplica aí, monstro? fala") {
+                        rest += " Aplico aí, monstro? Fala aplica ou não."
+                    }
+                    if !rest.isEmpty {
+                        spokeSomething = true
+                        let toSpeak = rest
+                        await MainActor.run { voice.speakQueued(toSpeak) }
+                    }
+                }
                 await MainActor.run {
                     busy = false
-                    chat.append(AIMessage(role: "assistant", content: reply))
+                    if chat.indices.contains(assistantIndex) {
+                        chat[assistantIndex].content = finalText
+                    }
+                    pendingChange = pending
                     if speakReply {
-                        voice.speak(reply) {
-                            if continuousVoice {
-                                listener.start()
-                            }
+                        if spokeSomething {
+                            voice.speakQueued("", onAllFinished: {
+                                if continuousVoice { listener.start() }
+                            })
+                        } else if continuousVoice {
+                            listener.start()
                         }
                     }
                 }
@@ -244,7 +393,12 @@ struct PersonalAIView: View {
                 await MainActor.run {
                     busy = false
                     continuousVoice = false
-                    status = (error as? LocalizedError)?.errorDescription ?? "Deu erro chamando a IA. Tenta de novo."
+                    if chat.indices.contains(assistantIndex),
+                       chat[assistantIndex].content.isEmpty {
+                        chat.remove(at: assistantIndex)
+                    }
+                    status = (error as? LocalizedError)?.errorDescription
+                        ?? "Deu erro chamando a IA. Tenta de novo."
                 }
             }
         }
@@ -265,7 +419,7 @@ struct PersonalAIView: View {
             formPicker("Equipamento", selection: $equipment,
                        options: ["Academia completa", "Só halteres", "Casa sem equipamento", "Máquinas e polias"])
             VStack(alignment: .leading, spacing: 6) {
-                Text("Limitações / dores (opcional)").foregroundColor(.white.opacity(0.8)).font(.subheadline)
+                Text("Limitações / dores (opcional)").foregroundColor(.white.opacity(0.8)).appFont(.subheadline)
                 TextField("Ex.: joelho incomoda no agachamento livre", text: $limitations)
                     .textFieldStyle(.roundedBorder)
             }
@@ -274,7 +428,7 @@ struct PersonalAIView: View {
                 generateWorkout()
             } label: {
                 Label(busy ? "Montando..." : "Montar treino com IA", systemImage: "wand.and.stars")
-                    .font(.headline)
+                    .appFont(.headline)
                     .foregroundColor(.white)
                     .frame(maxWidth: .infinity)
                     .padding()
@@ -291,7 +445,7 @@ struct PersonalAIView: View {
 
     private func formPicker(_ title: String, selection: Binding<String>, options: [String]) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).foregroundColor(.white.opacity(0.8)).font(.subheadline)
+            Text(title).foregroundColor(.white.opacity(0.8)).appFont(.subheadline)
             Picker(title, selection: selection) {
                 ForEach(options, id: \.self) { option in
                     Text(title == "Tempo disponível" ? "\(option) min" : option).tag(option)
@@ -325,7 +479,7 @@ struct PersonalAIView: View {
         let currentSettings = settings
         Task {
             do {
-                let reply = try await AIClient.chat(settings: currentSettings, messages: messages, maxTokens: 1200)
+                let reply = try await AIClient.chat(settings: currentSettings, messages: messages, maxTokens: 900)
                 await MainActor.run {
                     busy = false
                     if let parsed = ProposalParser.parse(reply) {
@@ -346,23 +500,32 @@ struct PersonalAIView: View {
     private func proposalCard(_ proposal: WorkoutProposal) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Proposta: \(proposal.workout.name)")
-                .font(.title3.bold()).foregroundColor(.white)
+                .appFont(.title3, weight: .bold).foregroundColor(.white)
             ForEach(proposal.workout.exercises) { ex in
-                HStack {
-                    Text(ex.name).foregroundColor(.white.opacity(0.92))
-                    Spacer()
-                    Text("\(ex.sets)x\(ex.repMin)-\(ex.repMax) · \(ex.restSeconds)s")
-                        .foregroundColor(.white.opacity(0.6))
-                    if ex.weight > 0 {
-                        Text(formatKg(ex.weight)).foregroundColor(Theme.green)
+                Button {
+                    selectedExercise = ExerciseSelection(
+                        name: ex.name,
+                        detail: "\(ex.sets) séries de \(ex.repMin)-\(ex.repMax) reps · descanso \(ex.restSeconds)s"
+                            + (ex.weight > 0 ? " · \(formatKg(ex.weight))" : ""))
+                } label: {
+                    HStack(spacing: 10) {
+                        ExerciseThumb(exerciseName: ex.name)
+                        Text(ex.name).foregroundColor(.white.opacity(0.92))
+                        Spacer()
+                        Text("\(ex.sets)x\(ex.repMin)-\(ex.repMax) · \(ex.restSeconds)s")
+                            .foregroundColor(.white.opacity(0.6))
+                        if ex.weight > 0 {
+                            Text(formatKg(ex.weight)).foregroundColor(Theme.green)
+                        }
                     }
+                    .appFont(.subheadline)
                 }
-                .font(.subheadline)
+                .buttonStyle(.plain)
             }
             ForEach(proposal.tips, id: \.self) { tip in
                 HStack(alignment: .top, spacing: 8) {
                     Image(systemName: "flame.fill").foregroundColor(.orange)
-                    Text(tip).foregroundColor(.white.opacity(0.85)).font(.footnote)
+                    Text(tip).foregroundColor(.white.opacity(0.85)).appFont(.footnote)
                 }
             }
             if proposalSaved {
@@ -372,7 +535,7 @@ struct PersonalAIView: View {
                     startingProposal = proposal.workout
                 } label: {
                     Text("Começar agora")
-                        .font(.headline).foregroundColor(.white)
+                        .appFont(.headline).foregroundColor(.white)
                         .frame(maxWidth: .infinity).padding(.vertical, 12)
                         .background(Theme.grena).cornerRadius(12)
                 }
@@ -383,7 +546,7 @@ struct PersonalAIView: View {
                         proposalSaved = true
                     } label: {
                         Text("Salvar nos treinos")
-                            .font(.headline).foregroundColor(.white)
+                            .appFont(.headline).foregroundColor(.white)
                             .frame(maxWidth: .infinity).padding(.vertical, 12)
                             .background(Theme.green.opacity(0.75)).cornerRadius(12)
                     }
@@ -391,13 +554,13 @@ struct PersonalAIView: View {
                         self.proposal = nil
                     } label: {
                         Text("Descartar")
-                            .font(.headline).foregroundColor(.white)
+                            .appFont(.headline).foregroundColor(.white)
                             .frame(maxWidth: .infinity).padding(.vertical, 12)
                             .background(Color.red.opacity(0.7)).cornerRadius(12)
                     }
                 }
                 Text("Nada é salvo sem sua aprovação.")
-                    .font(.footnote).foregroundColor(.white.opacity(0.6))
+                    .appFont(.footnote).foregroundColor(.white.opacity(0.6))
             }
         }
         .padding()
@@ -414,7 +577,7 @@ struct PersonalAIView: View {
                 analyzeProgress()
             } label: {
                 Label(busy ? "Analisando..." : "Analisar meu progresso com IA", systemImage: "chart.line.uptrend.xyaxis")
-                    .font(.headline)
+                    .appFont(.headline)
                     .foregroundColor(.white)
                     .frame(maxWidth: .infinity)
                     .padding()
@@ -456,9 +619,18 @@ struct PersonalAIView: View {
         """
         let messages = PersonalAI.messages(store: store, history: [], userText: prompt)
         let currentSettings = settings
+        progressText = ""
         Task {
+            var streamed = ""
             do {
-                let reply = try await AIClient.chat(settings: currentSettings, messages: messages, maxTokens: 900)
+                let reply = try await AIClient.chatStream(
+                    settings: currentSettings, messages: messages,
+                    maxTokens: 700, temperature: 0.6
+                ) { piece in
+                    streamed += piece
+                    let snapshot = streamed
+                    DispatchQueue.main.async { progressText = snapshot }
+                }
                 await MainActor.run {
                     busy = false
                     progressText = reply
@@ -477,12 +649,12 @@ struct PersonalAIView: View {
     private var localPersonalSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Personal local (sem internet)")
-                .font(.title3.bold()).foregroundColor(.white)
+                .appFont(.title3, weight: .bold).foregroundColor(.white)
             Button {
                 voice.speak("Fala, Lucas! Personal raiz na área. Sem mimimi e sem desculpa: bora esmagar esse treino, monstro!")
             } label: {
                 Label("Testar a voz do personal", systemImage: "speaker.wave.3.fill")
-                    .font(.headline)
+                    .appFont(.headline)
                     .frame(maxWidth: .infinity)
                     .padding()
                     .background(Theme.card)
@@ -499,7 +671,7 @@ struct PersonalAIView: View {
                 .cornerRadius(14)
             }
             Text("Regra da casa: bateu o topo das repetições em todas as séries, a carga sobe sozinha no próximo treino.")
-                .font(.footnote)
+                .appFont(.footnote)
                 .foregroundColor(.white.opacity(0.65))
         }
     }
@@ -524,7 +696,7 @@ struct AIConfigView: View {
                         }
                     }
                     Text(settings.provider.freeNote)
-                        .font(.footnote)
+                        .appFont(.footnote)
                         .foregroundColor(.secondary)
                     if !settings.provider.keyURL.isEmpty,
                        let url = URL(string: settings.provider.keyURL) {
@@ -535,7 +707,7 @@ struct AIConfigView: View {
                 if settings.providerId == "gemini" {
                     Section("Como pegar a chave grátis (Gemini)") {
                         Text("1. Abre aistudio.google.com/apikey e entra com sua conta Google.\n2. Toca em \"Create API key\" (criar chave).\n3. Copia a chave e cola aqui embaixo. Sem cartão, sem pagar nada.")
-                            .font(.subheadline)
+                            .appFont(.subheadline)
                     }
                 }
 
@@ -575,7 +747,7 @@ struct AIConfigView: View {
                             .keyboardType(.URL)
                     } else {
                         Text("Base URL: \(settings.provider.baseURL)")
-                            .font(.footnote)
+                            .appFont(.footnote)
                             .foregroundColor(.secondary)
                     }
                 }
@@ -588,13 +760,23 @@ struct AIConfigView: View {
                     }
                     .disabled(testing || !settings.hasKey)
                     if !status.isEmpty {
-                        Text(status).font(.subheadline)
+                        Text(status).appFont(.subheadline)
+                    }
+                }
+
+                Section("Velocidade da conversa por voz") {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Silêncio pra encerrar sua fala: \(String(format: "%.1f", settings.silenceSeconds).replacingOccurrences(of: ".", with: ","))s")
+                        Slider(value: $settings.silenceSeconds, in: 0.6...2.0, step: 0.1)
+                        Text("Menor responde mais rápido; maior dá mais tempo pra pensar no meio da frase. Padrão: 1,0s. A resposta já começa a ser falada na primeira frase (streaming), igual ao app do Gemini.")
+                            .appFont(.footnote)
+                            .foregroundColor(.secondary)
                     }
                 }
 
                 Section("Privacidade") {
                     Text("Ao usar a IA, seus treinos e histórico são enviados pro provedor que você escolheu, pra ele responder. A chave fica guardada só no Keychain deste aparelho e nunca vai pro código nem pro GitHub. No tier gratuito do Gemini, o Google pode usar o conteúdo enviado pra melhorar os produtos — não manda dado sensível na conversa.")
-                        .font(.footnote)
+                        .appFont(.footnote)
                         .foregroundColor(.secondary)
                 }
             }

@@ -5,6 +5,9 @@ struct TreinoApp: App {
     @StateObject private var store = Store()
     @StateObject private var music = MusicManager()
     @StateObject private var voice = VoiceManager()
+    @StateObject private var fonts = FontSettings()
+    @StateObject private var timerSettings = RestTimerSettings()
+    @StateObject private var personalSettings = PersonalSettings()
 
     var body: some Scene {
         WindowGroup {
@@ -12,6 +15,9 @@ struct TreinoApp: App {
                 .environmentObject(store)
                 .environmentObject(music)
                 .environmentObject(voice)
+                .environmentObject(fonts)
+                .environmentObject(timerSettings)
+                .environmentObject(personalSettings)
                 .preferredColorScheme(.dark)
         }
     }

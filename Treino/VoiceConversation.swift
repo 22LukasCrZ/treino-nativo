@@ -3,12 +3,16 @@ import AVFoundation
 import Speech
 
 // Escuta uma fala completa: transcreve ao vivo e considera que o Lucas
-// terminou de falar após ~1,8s de silêncio (sem mudança na transcrição),
+// terminou de falar após ~1,0s de silêncio (sem mudança na transcrição),
 // ou no resultado final/erro do reconhecedor. Aí entrega o texto uma vez.
 final class ContinuousListener: ObservableObject {
     @Published var isListening: Bool = false
     @Published var transcript: String = ""
     @Published var statusMessage: String = ""
+
+    // Silêncio que encerra a fala. 1,0s responde bem antes que 1,8s;
+    // configurável na tela de configuração da IA.
+    var silenceInterval: TimeInterval = 1.0
 
     var onFinishedSpeaking: ((String) -> Void)?
     var onError: ((String) -> Void)?
@@ -113,7 +117,7 @@ final class ContinuousListener: ObservableObject {
 
     private func armSilenceTimer() {
         silenceTimer?.invalidate()
-        silenceTimer = Timer.scheduledTimer(withTimeInterval: 1.8, repeats: false) { [weak self] _ in
+        silenceTimer = Timer.scheduledTimer(withTimeInterval: silenceInterval, repeats: false) { [weak self] _ in
             self?.deliver()
         }
     }

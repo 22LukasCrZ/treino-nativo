@@ -109,11 +109,17 @@ final class AISettings: ObservableObject {
         didSet { UserDefaults.standard.set(modelOverride, forKey: "ai.modelOverride") }
     }
     @Published var hasKey: Bool = false
+    // Silêncio que encerra a fala do Lucas (segundos). Menor = responde antes.
+    @Published var silenceSeconds: Double {
+        didSet { UserDefaults.standard.set(silenceSeconds, forKey: "ai.silenceSeconds") }
+    }
 
     init() {
         providerId = UserDefaults.standard.string(forKey: "ai.providerId") ?? "gemini"
         customBaseURL = UserDefaults.standard.string(forKey: "ai.customBaseURL") ?? ""
         modelOverride = UserDefaults.standard.string(forKey: "ai.modelOverride") ?? ""
+        let savedSilence = UserDefaults.standard.double(forKey: "ai.silenceSeconds")
+        silenceSeconds = savedSilence > 0 ? min(max(savedSilence, 0.6), 2.0) : 1.0
         refreshKeyState()
     }
 
@@ -195,6 +201,15 @@ private struct ChatRequest: Codable {
     var messages: [AIMessage]
     var temperature: Double
     var max_tokens: Int
+    var stream: Bool
+}
+
+private struct StreamChunk: Codable {
+    struct Choice: Codable {
+        struct Delta: Codable { var content: String? }
+        var delta: Delta?
+    }
+    var choices: [Choice]?
 }
 
 private struct ChatResponse: Codable {
@@ -215,7 +230,20 @@ private struct ErrorResponse: Codable {
 }
 
 enum AIClient {
-    static func chat(settings: AISettings, messages: [AIMessage], maxTokens: Int = 800) async throws -> String {
+    // Sessão reutilizada: mantém a conexão viva (TLS/keep-alive) entre
+    // pedidos, cortando o aperto de mão a cada mensagem.
+    private static let session: URLSession = {
+        let config = URLSessionConfiguration.default
+        config.timeoutIntervalForRequest = 45
+        config.timeoutIntervalForResource = 90
+        config.waitsForConnectivity = false
+        config.httpMaximumConnectionsPerHost = 4
+        return URLSession(configuration: config)
+    }()
+
+    private static func makeRequest(settings: AISettings, messages: [AIMessage],
+                                    maxTokens: Int, temperature: Double,
+                                    stream: Bool) throws -> URLRequest {
         guard let key = settings.apiKey, !key.isEmpty else { throw AIError.noKey }
         let base = settings.baseURL
         guard base.hasPrefix("https://"), let url = URL(string: base + "/chat/completions") else {
@@ -224,41 +252,54 @@ enum AIClient {
         guard !settings.model.isEmpty else {
             throw AIError.badConfig("Falta o nome do modelo na configuração da IA.")
         }
-
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
-        request.timeoutInterval = 60
+        request.timeoutInterval = 45
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
-        let body = ChatRequest(model: settings.model, messages: messages, temperature: 0.7, max_tokens: maxTokens)
+        if stream {
+            request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+        }
+        let body = ChatRequest(model: settings.model, messages: messages,
+                               temperature: temperature, max_tokens: maxTokens, stream: stream)
         request.httpBody = try JSONEncoder().encode(body)
+        return request
+    }
 
+    private static func mapStatus(_ statusCode: Int, model: String, bodyText: String) -> AIError {
+        if statusCode == 401 || statusCode == 403 { return .invalidKey }
+        if statusCode == 429 { return .rateLimited }
+        if statusCode == 404 { return .modelNotFound(model) }
+        if let data = bodyText.data(using: .utf8),
+           let err = try? JSONDecoder().decode(ErrorResponse.self, from: data),
+           let msg = err.error?.message, !msg.isEmpty {
+            return .server(String(msg.prefix(220)))
+        }
+        return .server("HTTP \(statusCode).")
+    }
+
+    private static func isOffline(_ error: Error) -> Bool {
+        guard let urlError = error as? URLError else { return false }
+        return [.notConnectedToInternet, .networkConnectionLost, .timedOut,
+                .cannotConnectToHost, .cannotFindHost].contains(urlError.code)
+    }
+
+    static func chat(settings: AISettings, messages: [AIMessage],
+                     maxTokens: Int = 800, temperature: Double = 0.7) async throws -> String {
+        let request = try makeRequest(settings: settings, messages: messages,
+                                      maxTokens: maxTokens, temperature: temperature, stream: false)
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await URLSession.shared.data(for: request)
-        } catch let error as URLError where error.code == .notConnectedToInternet
-            || error.code == .networkConnectionLost || error.code == .timedOut
-            || error.code == .cannotConnectToHost || error.code == .cannotFindHost {
-            throw AIError.offline
+            (data, response) = try await session.data(for: request)
+        } catch {
+            if isOffline(error) { throw AIError.offline }
+            throw error
         }
-
         guard let http = response as? HTTPURLResponse else { throw AIError.badResponse }
-        if http.statusCode == 401 || http.statusCode == 403 {
-            throw AIError.invalidKey
-        }
-        if http.statusCode == 429 {
-            throw AIError.rateLimited
-        }
-        if http.statusCode == 404 {
-            throw AIError.modelNotFound(settings.model)
-        }
         guard (200..<300).contains(http.statusCode) else {
-            if let err = try? JSONDecoder().decode(ErrorResponse.self, from: data),
-               let msg = err.error?.message, !msg.isEmpty {
-                throw AIError.server(String(msg.prefix(220)))
-            }
-            throw AIError.server("HTTP \(http.statusCode).")
+            throw mapStatus(http.statusCode, model: settings.model,
+                            bodyText: String(data: data, encoding: .utf8) ?? "")
         }
         guard let decoded = try? JSONDecoder().decode(ChatResponse.self, from: data),
               let text = decoded.choices?.first?.message?.content?
@@ -268,57 +309,128 @@ enum AIClient {
         }
         return text
     }
+
+    // Streaming SSE: chama onDelta com cada pedaço assim que chega,
+    // pra tela mostrar e a voz começar na primeira frase — igual ao
+    // app do Gemini, que também usa streaming. Se o provedor não
+    // entregar streaming, cai pro pedido normal automaticamente.
+    static func chatStream(settings: AISettings, messages: [AIMessage],
+                           maxTokens: Int = 400, temperature: Double = 0.6,
+                           onDelta: @escaping (String) -> Void) async throws -> String {
+        let request = try makeRequest(settings: settings, messages: messages,
+                                      maxTokens: maxTokens, temperature: temperature, stream: true)
+        var full = ""
+        do {
+            let (bytes, response) = try await session.bytes(for: request)
+            guard let http = response as? HTTPURLResponse else { throw AIError.badResponse }
+            guard (200..<300).contains(http.statusCode) else {
+                var bodyText = ""
+                for try await line in bytes.lines {
+                    bodyText += line
+                    if bodyText.count > 2000 { break }
+                }
+                throw mapStatus(http.statusCode, model: settings.model, bodyText: bodyText)
+            }
+            for try await line in bytes.lines {
+                let trimmed = line.trimmingCharacters(in: .whitespaces)
+                guard trimmed.hasPrefix("data:") else { continue }
+                let payload = String(trimmed.dropFirst(5)).trimmingCharacters(in: .whitespaces)
+                if payload == "[DONE]" { break }
+                guard let data = payload.data(using: .utf8),
+                      let chunk = try? JSONDecoder().decode(StreamChunk.self, from: data),
+                      let piece = chunk.choices?.first?.delta?.content,
+                      !piece.isEmpty else { continue }
+                full += piece
+                onDelta(piece)
+            }
+        } catch let error as AIError {
+            throw error
+        } catch {
+            if isOffline(error) { throw AIError.offline }
+            if full.isEmpty {
+                // Streaming quebrou antes de qualquer pedaço: tenta normal.
+                let text = try await chat(settings: settings, messages: messages,
+                                          maxTokens: maxTokens, temperature: temperature)
+                onDelta(text)
+                return text
+            }
+            throw AIError.badResponse
+        }
+        let trimmedFull = full.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmedFull.isEmpty {
+            let text = try await chat(settings: settings, messages: messages,
+                                      maxTokens: maxTokens, temperature: temperature)
+            onDelta(text)
+            return text
+        }
+        return full
+    }
 }
 
 // MARK: - Personal raiz: prompt + contexto real do Lucas
 
 enum PersonalAI {
+    // Prompt enxuto: menos tokens de entrada = primeira palavra mais rápida.
     static let systemPrompt = """
-    Você é o personal raiz do Lucas, dentro do app de treino dele. Fala português brasileiro, linguagem de academia, direto e cobrando forte: chama de monstro/guerreiro, sem mimimi, sem desculpa, sem conversinha mole de assistente. Cobra constância e técnica: "não rouba na repetição", "carga sem técnica é ego", "descanso acabou, volta pra barra".
-    Regras duras: nunca humilha, nunca manda treinar com dor, nunca incentiva ego lifting. Dor articular ou lesão = parar e procurar profissional. Técnica primeiro, carga é consequência.
-    Respostas CURTAS (2 a 5 frases), porque muitas serão faladas em voz alta durante o treino. Sem markdown pesado, sem listas longas, sem emoji. Números por extenso quando for pra ouvir é opcional; pode usar algarismos.
-    Use SOMENTE os dados reais do contexto (treinos e histórico). Nunca invente carga, treino feito ou progresso que não esteja no contexto. Se não houver histórico, diga isso na lata e mande fechar o primeiro treino anotando tudo.
+    Você é o personal raiz do Lucas, no app de treino dele. Português brasileiro, linguagem de academia, direto e cobrando forte: monstro/guerreiro, sem mimimi, sem desculpa, sem conversinha mole. Técnica primeiro, carga é consequência, não rouba na repetição.
+    Nunca humilha, nunca manda treinar com dor, nunca incentiva ego lifting. Dor articular/lesão = parar e procurar profissional.
+    Resposta CURTA (2 a 4 frases), falável em voz alta: sem markdown, sem lista longa, sem emoji.
+    Use só os dados do contexto. Nunca invente carga, treino feito ou progresso. Sem histórico, fala na lata e manda fechar o primeiro treino anotando tudo.
     """
 
+    static let actionsPrompt = """
+    MUDANÇAS NO TREINO: se o Lucas pedir pra mudar treino salvo (adicionar/remover/trocar exercício, mudar séries/reps/carga/descanso, renomear ou criar treino), responda curto confirmando o que entendeu, pergunte "Aplico aí, monstro? Fala aplica ou não." e termine com UM bloco <acoes>[...]</acoes> em JSON válido, sem markdown. Use os índices W/E do contexto. Tipos:
+    {"type":"update_exercise","workoutIndex":0,"exerciseIndex":0,"sets":5,"repMin":6,"repMax":10,"weight":40,"restSeconds":120} (só os campos que mudam; weight em kg)
+    {"type":"add_exercise","workoutIndex":0,"exercise":{"name":"Crucifixo na máquina","sets":3,"repMin":12,"repMax":15,"weight":0,"restSeconds":60}}
+    {"type":"remove_exercise","workoutIndex":0,"exerciseIndex":2}
+    {"type":"replace_exercise","workoutIndex":0,"exerciseIndex":0,"exercise":{"name":"Leg press","sets":4,"repMin":10,"repMax":15,"weight":0,"restSeconds":90}}
+    {"type":"rename_workout","workoutIndex":0,"newName":"Peito pesado"}
+    {"type":"create_workout","name":"Costas e bíceps","exercises":[{"name":"Puxada frontal","sets":4,"repMin":8,"repMax":12,"weight":0,"restSeconds":90}]}
+    Sem pedido de mudança, NÃO inclua o bloco. Nunca invente carga: weight novo só se o Lucas disser o valor ou constar no contexto, senão 0/manter.
+    """
+
+    // Contexto compacto com índices estáveis (W0/E0) pra IA referenciar.
     static func context(store: Store) -> String {
-        var lines: [String] = []
-        lines.append("TREINOS CADASTRADOS:")
-        if store.workouts.isEmpty {
-            lines.append("- nenhum")
-        }
-        for workout in store.workouts {
-            let exs = workout.exercises.map { ex -> String in
-                var s = "\(ex.name) \(ex.sets)x\(ex.repMin)-\(ex.repMax) descanso \(ex.restSeconds)s"
-                if ex.weight > 0 { s += " carga \(formatKg(ex.weight))" }
+        var lines: [String] = ["TREINOS:"]
+        if store.workouts.isEmpty { lines.append("- nenhum") }
+        for (wi, workout) in store.workouts.enumerated() {
+            let exs = workout.exercises.enumerated().map { (ei, ex) -> String in
+                var s = "E\(ei) \(ex.name) \(ex.sets)x\(ex.repMin)-\(ex.repMax) \(ex.restSeconds)s"
+                if ex.weight > 0 { s += " \(formatKg(ex.weight))" }
                 return s
             }.joined(separator: "; ")
-            lines.append("- \(workout.name): \(exs)")
+            lines.append("W\(wi) \(workout.name): \(exs)")
         }
-        lines.append("HISTÓRICO (mais recentes primeiro):")
+        lines.append("HISTÓRICO RECENTE:")
         if store.sessions.isEmpty {
-            lines.append("- nenhum treino concluído ainda")
+            lines.append("- nenhum treino concluído")
         }
         let formatter = DateFormatter()
-        formatter.dateFormat = "dd/MM/yyyy"
-        for session in store.sessions.prefix(12) {
+        formatter.dateFormat = "dd/MM"
+        for session in store.sessions.prefix(6) {
             var parts: [String] = []
             for entry in session.entries {
                 let done = entry.sets.filter { $0.done }
                 if done.isEmpty { continue }
                 let reps = done.map { String($0.reps) }.joined(separator: "/")
                 let w = done.map { $0.weight }.max() ?? 0
-                parts.append("\(entry.exerciseName) \(reps) reps \(formatKg(w))")
+                parts.append("\(entry.exerciseName) \(reps) \(formatKg(w))")
             }
-            lines.append("- \(formatter.string(from: session.date)) \(session.workoutName), \(session.totalSets) séries, volume \(Int(session.volume)) kg: \(parts.joined(separator: "; "))")
+            lines.append("- \(formatter.string(from: session.date)) \(session.workoutName) \(session.totalSets) séries: \(parts.joined(separator: "; "))")
         }
         return lines.joined(separator: "\n")
     }
 
-    static func messages(store: Store, history: [AIMessage], userText: String) -> [AIMessage] {
-        var msgs: [AIMessage] = [
-            AIMessage(role: "system", content: systemPrompt + "\n\nCONTEXTO REAL DO LUCAS:\n" + context(store: store))
-        ]
-        msgs.append(contentsOf: history.suffix(12))
+    static func messages(store: Store, history: [AIMessage], userText: String,
+                         allowActions: Bool = false,
+                         extraContext: String? = nil) -> [AIMessage] {
+        var system = systemPrompt + "\n\nCONTEXTO:\n" + context(store: store)
+        if let extraContext = extraContext, !extraContext.isEmpty {
+            system += "\n\n" + extraContext
+        }
+        if allowActions { system += "\n\n" + actionsPrompt }
+        var msgs: [AIMessage] = [AIMessage(role: "system", content: system)]
+        msgs.append(contentsOf: history.suffix(8))
         msgs.append(AIMessage(role: "user", content: userText))
         return msgs
     }
