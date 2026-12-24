@@ -1,0 +1,94 @@
+TREINO COM MÚSICA — APP NATIVO iOS (sem pagar a taxa da Apple)
+===============================================================
+
+Mesmo caminho do cronômetro que já funcionou: compila num Mac na
+nuvem (Codemagic), instala pelo Windows com Sideloadly assinando com
+seu Apple ID gratuito. Vale por 7 dias; depois renova plugando no PC
+e instalando por cima (NÃO apaga o app, senão perde o histórico).
+
+O QUE O APP FAZ
+- Treinos editáveis (4 modelos prontos), séries/reps/carga/descanso.
+- Timer de descanso automático com apito, vibração e o personal
+  falando quando acaba e qual é a próxima série/exercício.
+- Música direto da sua biblioteca: aba Música lista suas playlists
+  (a "Treino" aparece primeiro) e toca o que está BAIXADO no
+  aparelho, sem anúncio e sem assinatura. Música só na nuvem ou
+  protegida não toca sem assinatura — o app avisa quantas ficaram
+  de fora.
+- Personal raiz com voz nativa e progressão automática: bateu o
+  topo das repetições em todas as séries, a carga sobe sozinha no
+  próximo treino.
+- IA DE VERDADE na aba Personal IA (grátis, com a SUA chave):
+  conversa por texto e por voz mãos livres (fala, ele responde
+  falando e volta a ouvir sozinho), monta treino com aprovação
+  sua antes de salvar e analisa seu progresso com base no
+  histórico real. Sem chave, o personal local continua igual.
+- Comando de voz no treino: toca no microfone e fala "feito",
+  "pausa música" ou "continua música".
+
+PASSO 1 — SUBIR NO GITHUB (repo novo)
+1. Baixa e extrai o Treino-Nativo-iOS.zip no Windows.
+2. No GitHub, cria um repositório PÚBLICO novo chamado treino-nativo
+   (público = compilação grátis; não tem nenhuma senha/chave dentro).
+3. Add file > Upload files: arrasta TODO o conteúdo extraído
+   (pastas Treino, project.yml, codemagic.yaml, este arquivo).
+   Não arrasta o ZIP nem a pasta de fora.
+4. Commit changes.
+
+PASSO 2 — COMPILAR NO CODEMAGIC
+1. codemagic.io > Add application > GitHub > escolhe treino-nativo.
+2. Start new build: branch main, workflow
+   "Compilar Treino iOS (sem assinatura)".
+3. Quando ficar verde, baixa o Treino.ipa em Artifacts.
+   Se der vermelho, manda print das últimas linhas do passo que
+   falhou que eu corrijo.
+
+PASSO 3 — INSTALAR COM SIDELOADLY (igual ao cronômetro)
+1. iPhone (ou iPad) plugado no Windows, desbloqueado, Confiar.
+2. Sideloadly: confere o aparelho no topo, arrasta o Treino.ipa,
+   seu Apple ID já preenchido, Start.
+3. No aparelho: Ajustes > Geral > VPN e Gerenciamento de
+   Dispositivo > seu Apple ID > Confiar. Modo Desenvolvedor se pedir.
+4. Abre o Treino. Na aba Música, toca em "Liberar acesso à
+   biblioteca" e depois no play da playlist Treino.
+
+RENOVAÇÃO (a cada 7 dias, cronômetro + treino juntos)
+Pluga o aparelho, Sideloadly, arrasta o .ipa, Start, por cima.
+Limite: 3 apps instalados assim por aparelho — cronômetro + treino
+= 2, sobra 1.
+
+SEGURANÇA
+- Só baixa Sideloadly de sideloadly.io. Senha do Apple ID só dentro
+  dele, nunca manda pra ninguém (nem pra mim).
+- O repo é público e não contém segredos. Não coloca senha/chave
+  nenhuma nos arquivos.
+
+PASSO 4 — LIGAR A IA DE VERDADE (grátis, sem cartão)
+O padrão é o Google Gemini, que tem chave gratuita generosa.
+1. No navegador, abre: aistudio.google.com/apikey
+2. Entra com sua conta Google e toca em "Create API key".
+3. Copia a chave gerada.
+4. No app Treino, aba Personal IA, toca na engrenagem
+   (Configurar IA), cola a chave e toca em "Salvar chave".
+5. Toca em "Testar conexão". Se responder que funcionou, pronto:
+   conversa por voz, montar treino e progresso já usam a IA.
+A chave fica guardada SÓ no seu aparelho (Keychain). Nunca cola
+a chave no GitHub nem manda pra ninguém. Se um dia quiser trocar,
+na mesma tela dá pra apagar a chave ou escolher outro provedor
+grátis (Groq ou OpenRouter) e colar a chave dele.
+Privacidade: ao usar a IA, seus treinos e histórico são enviados
+pro provedor escolhido pra ele responder. No tier gratuito do
+Gemini, o Google pode usar o conteúdo enviado pra melhorar os
+produtos — não manda dado sensível na conversa.
+Limite gratuito: centenas de pedidos por dia no modelo padrão,
+mais que suficiente pro treino. Se bater o limite, o app avisa
+e o limite renova sozinho; o personal local segue funcionando.
+
+LIMITAÇÕES HONESTAS
+- A IA precisa de internet e da sua chave gratuita (passo 4).
+  Sem chave ou sem internet, vale o personal local: voz do
+  descanso, comandos e progressão automática.
+- Comando de voz: precisa tocar no microfone pra começar a ouvir
+  (o iOS não deixa ouvir o tempo todo em segundo plano). Depois de
+  falar "feito", ele marca a série sozinho.
+- Quando o personal fala, a música abaixa (duck) e volta sozinha.

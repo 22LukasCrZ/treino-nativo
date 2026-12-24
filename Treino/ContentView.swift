@@ -1,0 +1,425 @@
+import SwiftUI
+
+struct ContentView: View {
+    var body: some View {
+        TabView {
+            WorkoutsView()
+                .tabItem { Label("Treinos", systemImage: "dumbbell.fill") }
+            MusicView()
+                .tabItem { Label("Música", systemImage: "music.note.list") }
+            HistoryView()
+                .tabItem { Label("Histórico", systemImage: "chart.bar.fill") }
+            PersonalAIView()
+                .tabItem { Label("Personal IA", systemImage: "flame.fill") }
+        }
+        .tint(Theme.accent)
+    }
+}
+
+// MARK: - Treinos
+
+struct WorkoutsView: View {
+    @EnvironmentObject var store: Store
+    @State private var editing: Workout?
+    @State private var starting: Workout?
+    @State private var showNew = false
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                Theme.background.ignoresSafeArea()
+                ScrollView {
+                    VStack(spacing: 14) {
+                        ForEach(store.workouts) { workout in
+                            workoutCard(workout)
+                        }
+                        Button {
+                            showNew = true
+                        } label: {
+                            Label("Novo treino", systemImage: "plus.circle.fill")
+                                .font(.headline)
+                                .frame(maxWidth: .infinity)
+                                .padding()
+                                .background(Theme.card)
+                                .cornerRadius(16)
+                        }
+                    }
+                    .padding()
+                }
+            }
+            .navigationTitle("Treino com música")
+            .sheet(item: $editing) { workout in
+                WorkoutEditorView(workout: workout)
+            }
+            .sheet(isPresented: $showNew) {
+                WorkoutEditorView(workout: Workout(name: "Novo treino", exercises: [
+                    ExerciseTemplate(name: "Exercício", sets: 3, repMin: 8, repMax: 12, weight: 0, restSeconds: 60)
+                ]))
+            }
+            .fullScreenCover(item: $starting) { workout in
+                SessionView(workout: workout)
+            }
+        }
+    }
+
+    private func workoutCard(_ workout: Workout) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(workout.name)
+                    .font(.title3.bold())
+                    .foregroundColor(.white)
+                Spacer()
+                Button {
+                    editing = workout
+                } label: {
+                    Image(systemName: "pencil.circle.fill").font(.title2)
+                }
+                Button(role: .destructive) {
+                    store.deleteWorkout(workout)
+                } label: {
+                    Image(systemName: "trash.circle.fill").font(.title2).foregroundColor(.red)
+                }
+            }
+            ForEach(workout.exercises) { ex in
+                HStack {
+                    Text(ex.name).foregroundColor(.white.opacity(0.9))
+                    Spacer()
+                    Text("\(ex.sets)x\(ex.repMin)-\(ex.repMax)")
+                        .foregroundColor(.white.opacity(0.6))
+                    if ex.weight > 0 {
+                        Text(formatKg(ex.weight)).foregroundColor(Theme.green)
+                    }
+                }
+                .font(.subheadline)
+            }
+            Button {
+                starting = workout
+            } label: {
+                Text("Começar treino")
+                    .font(.headline)
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .background(Theme.grena)
+                    .cornerRadius(12)
+            }
+        }
+        .padding()
+        .background(Theme.card)
+        .cornerRadius(18)
+    }
+}
+
+// MARK: - Editor de treino
+
+struct WorkoutEditorView: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) var dismiss
+    @State var workout: Workout
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Nome do treino") {
+                    TextField("Nome", text: $workout.name)
+                }
+                ForEach(workout.exercises.indices, id: \.self) { i in
+                    Section("Exercício \(i + 1)") {
+                        TextField("Nome do exercício", text: $workout.exercises[i].name)
+                        Stepper("Séries: \(workout.exercises[i].sets)",
+                                value: $workout.exercises[i].sets, in: 1...10)
+                        Stepper("Reps mínimas: \(workout.exercises[i].repMin)",
+                                value: $workout.exercises[i].repMin, in: 1...50)
+                        Stepper("Reps máximas: \(workout.exercises[i].repMax)",
+                                value: $workout.exercises[i].repMax, in: 1...50)
+                        HStack {
+                            Text("Carga (kg)")
+                            Spacer()
+                            TextField("0", value: $workout.exercises[i].weight, format: .number)
+                                .keyboardType(.decimalPad)
+                                .multilineTextAlignment(.trailing)
+                                .frame(width: 90)
+                        }
+                        Stepper("Descanso: \(workout.exercises[i].restSeconds)s",
+                                value: $workout.exercises[i].restSeconds, in: 15...300, step: 15)
+                        Button(role: .destructive) {
+                            workout.exercises.remove(at: i)
+                        } label: {
+                            Text("Remover exercício")
+                        }
+                    }
+                }
+                Button {
+                    workout.exercises.append(
+                        ExerciseTemplate(name: "Novo exercício", sets: 3, repMin: 8, repMax: 12, weight: 0, restSeconds: 60))
+                } label: {
+                    Label("Adicionar exercício", systemImage: "plus")
+                }
+            }
+            .navigationTitle("Editar treino")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancelar") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Salvar") {
+                        store.updateWorkout(workout)
+                        dismiss()
+                    }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Música
+
+struct MusicView: View {
+    @EnvironmentObject var music: MusicManager
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                Theme.background.ignoresSafeArea()
+                ScrollView {
+                    VStack(spacing: 16) {
+                        nowPlayingCard
+                        if !music.authorized {
+                            VStack(spacing: 12) {
+                                Text("Pra tocar suas músicas salvas, libera o acesso à biblioteca.")
+                                    .foregroundColor(.white)
+                                    .multilineTextAlignment(.center)
+                                Button("Liberar acesso à biblioteca") {
+                                    music.requestAuthorization()
+                                }
+                                .buttonStyle(.borderedProminent)
+                            }
+                            .padding()
+                            .background(Theme.card)
+                            .cornerRadius(18)
+                        } else {
+                            ForEach(music.playlists) { playlist in
+                                playlistRow(playlist)
+                            }
+                            Button("Atualizar playlists") {
+                                music.loadPlaylists()
+                            }
+                            .foregroundColor(.white.opacity(0.7))
+                        }
+                        if !music.statusMessage.isEmpty {
+                            Text(music.statusMessage)
+                                .font(.footnote)
+                                .foregroundColor(.white.opacity(0.75))
+                                .multilineTextAlignment(.center)
+                        }
+                    }
+                    .padding()
+                }
+            }
+            .navigationTitle("Música")
+            .onAppear { music.refreshAuthorization() }
+        }
+    }
+
+    private var nowPlayingCard: some View {
+        VStack(spacing: 12) {
+            if let artwork = music.artwork {
+                Image(uiImage: artwork)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .frame(maxWidth: 220)
+                    .cornerRadius(16)
+            } else {
+                Image(systemName: "music.note")
+                    .font(.system(size: 70))
+                    .foregroundColor(.white.opacity(0.5))
+                    .padding(.top, 10)
+            }
+            Text(music.nowTitle.isEmpty ? "Nada tocando" : music.nowTitle)
+                .font(.headline)
+                .foregroundColor(.white)
+                .multilineTextAlignment(.center)
+            if !music.nowArtist.isEmpty {
+                Text(music.nowArtist)
+                    .foregroundColor(.white.opacity(0.65))
+            }
+            HStack(spacing: 34) {
+                Button { music.previous() } label: {
+                    Image(systemName: "backward.fill").font(.title)
+                }
+                Button { music.togglePlayPause() } label: {
+                    Image(systemName: music.isPlaying ? "pause.circle.fill" : "play.circle.fill")
+                        .font(.system(size: 56))
+                }
+                Button { music.next() } label: {
+                    Image(systemName: "forward.fill").font(.title)
+                }
+                Button { music.toggleShuffle() } label: {
+                    Image(systemName: "shuffle")
+                        .font(.title2)
+                        .foregroundColor(music.shuffleOn ? Theme.green : .white.opacity(0.6))
+                }
+            }
+            .foregroundColor(.white)
+        }
+        .padding()
+        .frame(maxWidth: .infinity)
+        .background(Theme.card)
+        .cornerRadius(18)
+    }
+
+    private func playlistRow(_ playlist: PlaylistInfo) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: playlist.name == "Treino" ? "flame.fill" : "music.note.list")
+                .foregroundColor(playlist.name == "Treino" ? .orange : .white.opacity(0.7))
+                .font(.title2)
+            VStack(alignment: .leading) {
+                Text(playlist.name).foregroundColor(.white).font(.headline)
+                Text("\(playlist.localCount) baixadas de \(playlist.totalCount)")
+                    .font(.footnote)
+                    .foregroundColor(.white.opacity(0.6))
+            }
+            Spacer()
+            Button {
+                music.play(playlist: playlist)
+            } label: {
+                Image(systemName: "play.circle.fill")
+                    .font(.system(size: 38))
+                    .foregroundColor(Theme.green)
+            }
+        }
+        .padding()
+        .background(Theme.card)
+        .cornerRadius(16)
+    }
+}
+
+// MARK: - Histórico
+
+struct HistoryView: View {
+    @EnvironmentObject var store: Store
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                Theme.background.ignoresSafeArea()
+                if store.sessions.isEmpty {
+                    VStack(spacing: 10) {
+                        Image(systemName: "chart.bar.fill").font(.largeTitle).foregroundColor(.white.opacity(0.5))
+                        Text("Nenhum treino concluído ainda, Lucas.")
+                            .foregroundColor(.white)
+                        Text("Fecha o primeiro que o histórico começa aqui.")
+                            .foregroundColor(.white.opacity(0.65))
+                    }
+                    .padding()
+                } else {
+                    ScrollView {
+                        VStack(spacing: 12) {
+                            ForEach(store.sessions) { session in
+                                sessionCard(session)
+                            }
+                        }
+                        .padding()
+                    }
+                }
+            }
+            .navigationTitle("Histórico")
+        }
+    }
+
+    private func sessionCard(_ session: WorkoutSession) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(session.workoutName).font(.headline).foregroundColor(.white)
+                Spacer()
+                Button(role: .destructive) {
+                    store.deleteSession(session)
+                } label: {
+                    Image(systemName: "trash").foregroundColor(.red.opacity(0.8))
+                }
+            }
+            Text(session.date.formatted(date: .abbreviated, time: .shortened))
+                .font(.footnote).foregroundColor(.white.opacity(0.6))
+            HStack(spacing: 16) {
+                Label(formatDuration(session.durationSeconds), systemImage: "clock")
+                Label("\(session.totalSets) séries", systemImage: "checkmark.circle")
+                Label("\(Int(session.volume)) kg vol.", systemImage: "scalemass")
+            }
+            .font(.subheadline)
+            .foregroundColor(.white.opacity(0.85))
+            ForEach(session.entries) { entry in
+                let done = entry.sets.filter { $0.done }
+                if !done.isEmpty {
+                    HStack {
+                        Text(entry.exerciseName).foregroundColor(.white.opacity(0.9))
+                        Spacer()
+                        Text(done.map { String($0.reps) }.joined(separator: "/")
+                             + " · " + formatKg(done.map { $0.weight }.max() ?? 0))
+                            .foregroundColor(.white.opacity(0.6))
+                    }
+                    .font(.footnote)
+                }
+            }
+        }
+        .padding()
+        .background(Theme.card)
+        .cornerRadius(16)
+    }
+}
+
+// MARK: - Personal
+
+struct PersonalView: View {
+    @EnvironmentObject var store: Store
+    @EnvironmentObject var voice: VoiceManager
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                Theme.background.ignoresSafeArea()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text("Fala, monstro! Aqui é cobrança de verdade: técnica primeiro, carga é consequência. Nada de ego, nada de treinar com dor.")
+                            .foregroundColor(.white)
+                            .padding()
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Theme.grena.opacity(0.55))
+                            .cornerRadius(16)
+
+                        Button {
+                            voice.speak("Fala, Lucas! Personal raiz na área. Sem mimimi e sem desculpa: bora esmagar esse treino, monstro!")
+                        } label: {
+                            Label("Testar a voz do personal", systemImage: "speaker.wave.3.fill")
+                                .font(.headline)
+                                .frame(maxWidth: .infinity)
+                                .padding()
+                                .background(Theme.card)
+                                .cornerRadius(14)
+                        }
+
+                        Text("Progressão — ordem do personal")
+                            .font(.title3.bold())
+                            .foregroundColor(.white)
+
+                        ForEach(store.progressionTips(), id: \.self) { tip in
+                            HStack(alignment: .top, spacing: 10) {
+                                Image(systemName: "flame.fill").foregroundColor(.orange)
+                                Text(tip).foregroundColor(.white.opacity(0.92))
+                                Spacer()
+                            }
+                            .padding()
+                            .background(Theme.card)
+                            .cornerRadius(14)
+                        }
+
+                        Text("Regra da casa: bateu o topo das repetições em todas as séries, a carga sobe sozinha no próximo treino. Não bateu, mantém e busca mais uma repetição.")
+                            .font(.footnote)
+                            .foregroundColor(.white.opacity(0.65))
+                    }
+                    .padding()
+                }
+            }
+            .navigationTitle("Personal raiz")
+        }
+    }
+}
